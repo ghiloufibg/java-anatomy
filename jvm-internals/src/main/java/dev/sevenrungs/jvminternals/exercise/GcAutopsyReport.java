@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
 
@@ -37,8 +38,13 @@ public final class GcAutopsyReport {
     byDescription.forEach(
         (description, stats) -> {
           System.out.printf(
+              Locale.ROOT,
               "%6d x  min %7.3fms  avg %7.3fms  max %7.3fms  %s%n",
-              stats.count(), stats.minMillis(), stats.avgMillis(), stats.maxMillis(), description);
+              stats.count(),
+              stats.minMillis(),
+              stats.avgMillis(),
+              stats.maxMillis(),
+              description);
           GcPhraseCatalog.citationsFor(description)
               .forEach(e -> System.out.println("         -> " + e.phase() + ": " + e.citation()));
         });
@@ -47,7 +53,7 @@ public final class GcAutopsyReport {
     System.out.println("=== Pause histogram (by duration bucket) ===");
     parser
         .pauseCountByDurationBucket(pauses)
-        .forEach((bucket, count) -> System.out.printf("%10s : %d%n", bucket, count));
+        .forEach((bucket, count) -> System.out.printf(Locale.ROOT, "%10s : %d%n", bucket, count));
 
     System.out.println();
     System.out.println("=== Concurrent cycle timeline ===");
@@ -57,8 +63,13 @@ public final class GcAutopsyReport {
     cycles.forEach(
         c ->
             System.out.printf(
+                Locale.ROOT,
                 "GC(%-4d) %-24s %8.3fs -> %8.3fs  (%7.3fms)%n",
-                c.gcId(), c.phrase(), c.startSeconds(), c.endSeconds(), c.durationMillis()));
+                c.gcId(),
+                c.phrase(),
+                c.startSeconds(),
+                c.endSeconds(),
+                c.durationMillis()));
 
     System.out.println();
     System.out.println("=== Heap occupancy after GC (KB) ===");
@@ -66,7 +77,7 @@ public final class GcAutopsyReport {
     for (HeapOccupancyPoint p : occupancy) {
       int bars = (int) Math.min(80, p.afterKb() / 1024); // 1 char per MB, capped
       System.out.printf(
-          "%8.3fs [%7d KB] %s%n", p.timestampSeconds(), p.afterKb(), "#".repeat(bars));
+          Locale.ROOT, "%8.3fs [%7d KB] %s%n", p.timestampSeconds(), p.afterKb(), "#".repeat(bars));
     }
 
     System.out.println();

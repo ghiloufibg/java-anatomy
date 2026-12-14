@@ -2,9 +2,8 @@
 <!--
   Phase 6: Production JVM engineering - JFR, GC tuning, containers.
   No extra dependencies beyond JUnit: jdk.jfr is a JDK platform module, and the guru rung's
-  container-ergonomics work is plain java.nio.file cgroup manipulation, not a library. Tests that
-  touch real cgroups or fork child JVMs need root (true in this sandbox) and skip gracefully
-  (JUnit Assumptions) rather than fail when that access isn't available.
+  container-ergonomics work forks child JVMs told their CPU/memory via -XX:ActiveProcessorCount
+  and -XX:MaxRAM (no kernel features, no root), so every test runs identically on every OS.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

@@ -13,11 +13,11 @@ import java.lang.foreign.Linker;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
-import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
+import java.util.Locale;
 
 public final class QsortStructs {
 
@@ -45,8 +45,13 @@ public final class QsortStructs {
     MethodHandle qsort =
         linker.downcallHandle(
             linker.defaultLookup().find("qsort").orElseThrow(),
+            // void qsort(void* base, size_t nmemb, size_t size, int (*cmp)(...)): size_t comes from
+            // the linker's canonical layouts, not a hard-coded JAVA_LONG.
             FunctionDescriptor.ofVoid(
-                ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ADDRESS));
+                ADDRESS,
+                linker.canonicalLayouts().get("size_t"),
+                linker.canonicalLayouts().get("size_t"),
+                ADDRESS));
 
     try (Arena arena = Arena.ofConfined()) {
       int n = scores.length;
@@ -83,7 +88,7 @@ public final class QsortStructs {
   public static void main(String[] args) throws Throwable {
     double[] scores = {3.5, 0.25, 9.0, 1.0, 4.4};
     for (Entry e : qsortByScore(scores)) {
-      System.out.printf("id=%d score=%.2f%n", e.id(), e.score());
+      System.out.printf(Locale.ROOT, "id=%d score=%.2f%n", e.id(), e.score());
     }
     // java --enable-native-access=ALL-UNNAMED QsortStructs
   }

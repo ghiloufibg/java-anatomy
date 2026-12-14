@@ -36,6 +36,27 @@
   <build>
     <plugins>
       <plugin>
+        <!-- compiles jvm-testkit's one helper source into this module's TEST sources, so every
+             `-pl <module>` command works standalone (no sibling module to resolve from a repo) -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <id>add-testkit-sources</id>
+            <phase>generate-test-sources</phase>
+            <goals>
+              <goal>add-test-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${project.basedir}/../jvm-testkit/src/main/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
@@ -52,7 +73,7 @@
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
         <configuration>
-          <executable>java</executable>
+          <executable>${java.home}/bin/java</executable>
           <arguments>
             <argument>--enable-preview</argument>
             <argument>-cp</argument>

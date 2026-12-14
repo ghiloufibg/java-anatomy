@@ -12,6 +12,7 @@ package dev.sevenrungs.productionjvm;
 // real way to set jdk.ObjectAllocationSample's "throttle" setting is the generic key/value form,
 // .with("throttle", "150/s") - the same key a .jfc settings file would use for that event.
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
 import jdk.jfr.consumer.RecordingStream;
 
@@ -25,6 +26,7 @@ public final class LiveGcWatch {
       rs.onFlush(
           () ->
               System.out.printf(
+                  Locale.ROOT,
                   "GC pauses: %d, p99 < %d us, alloc ~%.1f MB/s%n",
                   pauseHistogram.total(),
                   pauseHistogram.p99UpperBoundMicros(),
@@ -48,6 +50,7 @@ public final class LiveGcWatch {
         "jdk.JavaMonitorEnter",
         e ->
             System.out.printf(
+                Locale.ROOT,
                 "contended %s for %d ms at %s%n",
                 e.getClass("monitorClass").getName(),
                 e.getDuration().toMillis(),

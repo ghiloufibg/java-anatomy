@@ -24,9 +24,9 @@
          Each is its own Maven property (not one space-joined string) because exec:exec passes
          each <argument> through as one argv element with no shell-style splitting. Override with
          -Dexec.programArgs=produce and, only if running two instances on the same host at once,
-         -Dring.path=/tmp/some-other-file. -->
+         -Dring.path=some-other-file. -->
     <exec.programArgs></exec.programArgs>
-    <ring.path>/dev/shm/ring.bin</ring.path>
+    <ring.path>${java.io.tmpdir}/sevenrungs-ring.bin</ring.path>
   </properties>
 
   <dependencies>
@@ -40,6 +40,27 @@
   <build>
     <plugins>
       <plugin>
+        <!-- compiles jvm-testkit's one helper source into this module's TEST sources, so every
+             `-pl <module>` command works standalone (no sibling module to resolve from a repo) -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <id>add-testkit-sources</id>
+            <phase>generate-test-sources</phase>
+            <goals>
+              <goal>add-test-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${project.basedir}/../jvm-testkit/src/main/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <!-- exec:java cannot fork a real `java` process with a launch-time flag, and every rung
              here needs the enable-native-access flag at run time (checked when the downcall or
              upcall handle is actually created, not at class-load time), so exec:exec is used,
@@ -48,7 +69,7 @@
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
         <configuration>
-          <executable>java</executable>
+          <executable>${java.home}/bin/java</executable>
           <arguments>
             <argument>--enable-native-access=ALL-UNNAMED</argument>
             <argument>-cp</argument>

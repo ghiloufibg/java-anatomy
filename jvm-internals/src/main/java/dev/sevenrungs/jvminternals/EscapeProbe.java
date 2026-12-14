@@ -2,6 +2,7 @@ package dev.sevenrungs.jvminternals;
 
 import com.sun.management.ThreadMXBean;
 import java.lang.management.ManagementFactory;
+import java.util.Locale;
 
 /**
  * Watch C2's escape analysis delete an allocation. Measure, don't guess: {@code
@@ -37,7 +38,8 @@ public final class EscapeProbe {
       long before = mx.getCurrentThreadAllocatedBytes();
       long r = sum(1_000_000);
       long alloc = mx.getCurrentThreadAllocatedBytes() - before;
-      System.out.printf("round %d: %,d bytes allocated (result %d)%n", round, alloc, r);
+      System.out.printf(
+          Locale.ROOT, "round %d: %,d bytes allocated (result %d)%n", round, alloc, r);
     }
     // Expected: ~32 MB in early rounds (interpreter/C1), then ~0 once C2 owns sum().
     // Extension: make Point escape (store it in a static field) and watch EA give up.

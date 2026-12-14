@@ -77,70 +77,67 @@ Guru question the artifact leaves open: why must the streaming callbacks never b
 happens to the JFR disk repository if they do? (Hint: `jdk.jfr.internal` and the repository's
 chunk rotation — a slow callback backs up the queue the recorder thread is trying to drain.)
 
-## Guru — `ContainerCgroup`: predicting the JVM's ergonomics from cgroup limits, without Docker
+## Guru — `ContainerProfile`: predicting the JVM's ergonomics from container limits, on any OS
 
-### Docker image pulls are blocked in this sandbox — a policy finding, not a workaround of convenience
+The guru rung and the exercise call for `docker run --cpus=... --memory=... eclipse-temurin:25
+...`. Docker is not available on every machine, and the cgroup files it manipulates exist only on
+Linux, so this repository reproduces the *decisions* a container would cause without the container.
 
-The guru rung and the exercise both call for `docker run --cpus=... --memory=... eclipse-temurin:25
-...`. Docker itself runs here (`dockerd` starts and the CLI works), but `docker pull` fails: the
-registry redirects to `production.cloudfront.docker.com`, and this sandbox's own egress policy
-hard-blocks that host with a 403 (confirmed via the agent proxy's own status endpoint — a policy
-denial, not a transient failure, so not one to retry or route around).
+HotSpot's container detection (`src/hotspot/os/linux/cgroupSubsystem_linux.cpp`) reads the
+cgroup limits and feeds them to the same ergonomics code that two ordinary flags feed:
+`-XX:ActiveProcessorCount=N` (how many CPUs the JVM believes it has) and `-XX:MaxRAM=M` (how much
+memory it believes it has, which drives the default max heap). `ContainerProfile(cpus, memoryBytes)`
+starts a child JVM with exactly those two flags, so it makes the same CPU-count and heap-size
+decisions a container with those limits would — on Windows, macOS or Linux, with no root, no shell
+and no cgroups.
 
-HotSpot's own container detection (`src/hotspot/os/linux/cgroupSubsystem_linux.cpp`) only ever
-reads the calling process's own cgroup files — it has no dependency on that process actually
-running inside a real container, Docker or otherwise. Docker's container support is itself
-implemented as exactly this: place the process in a cgroup with the requested limits, then exec
-into it. So `ContainerCgroup` does the same thing directly: create a real cgroup v1 hierarchy,
-set real CFS quota/period and a real memory limit, and run `java` confined to it — reproducing the
-exact behavior the artifact's `docker run` commands would have shown, verified for real.
+`ErgonomicsProbe` reports what such a JVM sees about itself via `Runtime`/`ManagementFactory` —
+more convincing, and more idiomatically Java, than grepping `-XX:+PrintFlagsFinal`'s text dump.
 
-One implementation wrinkle specific to this sandbox: a supervisor here re-homes every freshly
-forked process's cgroup membership, so a plain `echo $$ > cgroup.procs; java ...` launched as a
-new subprocess does not land where you put it. The fix — and the technique `ContainerCgroup`
-actually uses — is to have the *same* process write its own pid and then `exec` into `java` in
-place: `bash -c 'echo $$ > cgroup.procs && exec java ...'`. This isn't a sandbox-specific hack; it
-is exactly what `cgexec`, `systemd-run` and `runc` themselves do, and it's the only race-free
-version regardless of environment: a process moved into a cgroup by someone else *after* being
-forked can be re-homed by another process-management layer before it gets there; a process that
-puts itself into the cgroup and then execs in its own image never leaves that window open.
+### What `ContainerProfileTest` checks against real child JVMs
 
-### Real, captured behavior (matching the artifact's own claims)
+| Profile | Processors | Collector (bean names) | Max heap |
+|---|---|---|---|
+| 1 CPU / 512 MB | 1 | Serial (`Copy,MarkSweepCompact`) | a quarter of 512 MB, within a tolerance |
+| 2 CPU / 2 GB | 2 | G1 (`G1 Young Generation`, `G1 Old Generation`) | — |
+| 1 CPU / 4 GB | 1 | Serial — generous memory does not make one CPU "server class" | — |
 
-`ErgonomicsProbe` reports what a confined JVM sees about itself via
-`Runtime`/`ManagementFactory` — more convincing, and more idiomatically Java, than grepping
-`-XX:+PrintFlagsFinal`'s text dump for the same facts.
+`Runtime.maxMemory()` (the usable heap) reports a few percent under the `-XX:MaxHeapSize` flag's
+own value (129,761,280 vs. 134,217,728 for 512 MB at the default 25%) — generational layout and
+alignment overhead the flag value doesn't show — so the test asserts on it with a tolerance.
+
+### What the flags cannot reproduce: `GcSelectionModel`
+
+G1 needs a "server-class machine": at least 2 processors **and** roughly 1792 MB of memory
+(`os::is_server_class_machine()`). The memory half of that test reads the machine's physical
+memory, which `-XX:MaxRAM` does not override. Checked on the machine this was ported on (Windows x64,
+JDK 25): `-XX:ActiveProcessorCount=4 -XX:MaxRAM=512m` still selects **G1**, where a real 512 MB
+container selects **Serial**. So the rule is written down as `GcSelectionModel`, a pure function
+tested by table — a *model of the documented rule*, not an observation of a container — and the
+child-JVM tests above only use inputs the flags can faithfully reproduce.
+
+The earlier version of this section noted the same nuance from a real cgroup: **1.5 CPU alone is
+not enough to pick G1.** Rounded up to 2 processors but with only 512 MB, Serial is *still*
+chosen — both thresholds must be crossed. The artifact's own paired example
+(`--cpus=1.5 --memory=2g`) crosses both, which is why it reads as "1.5 CPU picks G1" when it's
+really "1.5 CPU *and* 2 GB together do."
+
+### The CPU-quota-throttling trap: recorded, not run
+
+CFS bandwidth throttling is behaviour of the Linux kernel; no flag reproduces it and nothing in
+Java can fake it honestly. So it is kept as *recorded evidence plus a parser*, not a live demo.
+`CpuStatParser` reads `cpu.stat` text in both cgroup grammars (v1 `throttled_time` in nanoseconds,
+v2 `throttled_usec` in microseconds), and `CpuStatParserTest` runs it over a run recorded earlier
+on a Linux host with cgroup v1: four threads spinning for 3 seconds under a 0.2-CPU quota produced
 
 ```
-=== 1 CPU / 512 MB (docker run --cpus=1 --memory=512m) ===
-processors=1
-maxMemoryBytes=129761280
-collectors=Copy,MarkSweepCompact
-
-=== 1.5 CPU / 2 GB (docker run --cpus=1.5 --memory=2g) ===
-processors=2
-maxMemoryBytes=536870912
-collectors=G1 Young Generation,G1 Concurrent GC,G1 Old Generation
-
-=== 0.2 CPU under real load (the CPU-quota-throttling trap) ===
 cpu.stat: nr_periods=34 nr_throttled=33 throttled_time=11.038s
 ```
 
-One nuance the artifact doesn't spell out, found while verifying this: **1.5 CPU alone is not
-enough to pick G1.** With `active_processor_count` correctly rounded up to 2 but only 512 MB of
-memory, SerialGC is *still* chosen — G1 needs both thresholds crossed (enough processors *and*
-enough memory). The artifact's own paired example (`--cpus=1.5 --memory=2g`) already crosses both,
-which is why it reads as "1.5 CPU picks G1" when it's really "1.5 CPU *and* 2 GB together do."
-
-Also confirmed empirically: `Runtime.maxMemory()` (the actually-usable heap) reports a few
-percent under the `-XX:MaxHeapSize` flag's own value (129,761,280 vs. 134,217,728 for a 512 MB
-limit at the default 25%) — generational layout and alignment overhead the flag value itself
-doesn't show. `ContainerCgroupTest` asserts on this with a tolerance, not exact equality.
-
-`ContainerCgroupTest` turns all three scenarios above into real, root-gated assertions (skipping,
-not failing, when cgroup v1 isn't writable), including the throttling one: four threads spun for
-3 seconds under a 0.2-CPU quota produce real, nonzero `nr_throttled`/`throttled_time` in
-`cpu.stat` — the exact "CPU is slow but it isn't the GC" trap the artifact warns about.
+— 33 of 34 accounting periods ran out of quota (`throttledFraction()` is about 0.97). That is the
+"CPU is slow but it isn't the GC" trap the artifact warns about. To observe it live, run any JVM
+under a real Linux cgroup quota (for example `docker run --cpus=0.2`) and read its `cpu.stat`;
+the parser here will read what you get.
 
 ## Exercise: a flight deck for one service
 
@@ -176,7 +173,7 @@ JEP 491 didn't remove — blocking inside a native frame, for instance — `Flig
 for it regardless.)
 
 `FlightDeckSmokeTest` is the fast, always-run check: it runs this exact service confined to a
-1-CPU/512 MB cgroup under G1 (the one collector guaranteed to behave identically everywhere),
+1-CPU/512 MB `ContainerProfile` under G1 (the one collector guaranteed to behave identically everywhere),
 fires 20 real HTTP requests at it, and asserts the flight deck's exported metrics are all present
 and non-negative. The full three-collector run under sustained load above is a manual step, same
 as every other phase's heavier benchmark.
@@ -189,7 +186,7 @@ as every other phase's heavier benchmark.
 | Steady-state throughput is low but GC looks fine | `jdk.ObjectAllocationSample` | `weight` summed over time (allocation rate) | Find and cut the allocation hot path (`objectClass`, `stackTrace` on the event); a rate this high before optimizing is a real number to act on, not a guess |
 | A handler occasionally stalls under concurrency | `jdk.JavaMonitorEnter` | `duration`, `monitorClass`, the blocked thread's `stackTrace` | Narrow the critical section, or switch the lock to a `java.util.concurrent` structure sized for the real contention, not assumed contention |
 | Virtual-thread throughput doesn't scale with load | `jdk.VirtualThreadPinned` | the pinning `stackTrace` | If it's `synchronized`, confirm the JDK is 24+ (JEP 491) before assuming a real bug; if it's native I/O or a legacy `synchronized` under an old JDK, move it off the virtual thread's carrier path |
-| CPU-bound work is "slow" but GC and locks both look clean | `os::container` / `cpu.stat` (no JFR event; read the cgroup directly, as `ContainerCgroup.cpuStat()` does) | `nr_throttled`, `throttled_time` | Raise the CPU quota, or set `-XX:ActiveProcessorCount` to decouple GC/JIT thread counts from a fractional quota that's throttling them |
+| CPU-bound work is "slow" but GC and locks both look clean | `os::container` / `cpu.stat` (no JFR event; on Linux read the cgroup's `cpu.stat` directly and parse it as `CpuStatParser` does) | `nr_throttled`, `throttled_time` | Raise the CPU quota, or set `-XX:ActiveProcessorCount` to decouple GC/JIT thread counts from a fractional quota that's throttling them |
 | The service silently underuses a bigger box | (no event; read ergonomics directly, as `ErgonomicsProbe` does) | `Runtime.availableProcessors()`, `Runtime.maxMemory()` vs. the box's real specs | Check the cgroup limits (`docker run --cpus`/`--memory`, or the Kubernetes resource spec) actually match intent — a rounding-up CPU quota or an unset memory limit silently picks the wrong GC or heap size |
 
 ## Running the tests
@@ -198,7 +195,14 @@ as every other phase's heavier benchmark.
 mvn -q -pl production-jvm-engineering -am install
 ```
 
-`OrderServiceTest` and `LiveGcWatchTest` run everywhere. `ContainerCgroupTest` and
-`FlightDeckSmokeTest` need real, writable cgroup v1 controllers (true in this sandbox, since it
-runs as root) and skip — rather than fail — when that access isn't available, so the module still
-builds green on a restricted CI runner.
+Every test in this module runs on every OS and is never skipped: `ContainerProfileTest` and
+`FlightDeckSmokeTest` confine child JVMs with `-XX:ActiveProcessorCount`/`-XX:MaxRAM`, not with
+kernel cgroups.
+
+## Diagnosing a running JVM with only the JDK
+
+`DiagnosticsTest` exercises, through JDK APIs only: monitor-deadlock detection with `ThreadMXBean`
+(`DeadlockDiagnostics`); a leak shown by two class histograms and a heap dump (`LeakDiagnostics`);
+safepoints from JFR events (`SafepointWatch`); and inspecting *another* JVM by pid through the Attach
+API plus JMX (`AttachDiagnostics`). The same code runs on every OS. See
+[the concept card](../docs/concepts/production-diagnostics.md) for what each proves and its limits.

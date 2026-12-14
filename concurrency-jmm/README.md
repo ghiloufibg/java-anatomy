@@ -22,6 +22,7 @@ therefore which edge can be removed for speed.
 |---|---|---|
 | medium | `StoreBuffering` | `mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.StoreBuffering` |
 | medium | `StoreBuffering` (volatile) | `... -Dexec.programArgs=volatile` |
+| medium | `AccessModes` | `mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.AccessModes` |
 | hard | `PhaseGate` | `mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.PhaseGate` |
 | guru | `QuorumRead` | `mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.QuorumRead` |
 | exercise | `PinDemo` | `mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.PinDemo` |
@@ -70,3 +71,34 @@ What's here for it:
 JLS §17.4 actually guarantees (the volatile variant never reorders); the opaque/plain reordering
 itself is a hardware- and JIT-dependent demonstration best read from `StoreBuffering`'s own
 console output, not asserted in CI.
+
+## `FalseSharing` — the cache line is the unit
+
+Identical opaque increments by N threads; only the distance between their slots differs (8 vs 128
+bytes). On the machine this was written on the adjacent layout was 1.7x slower at 2 and 4 threads and
+3.1x at 8 — but with exactly two threads in an earlier harness the effect was invisible, and it varies
+between runs, so the ratio is printed and never asserted. See
+[the concept card](../docs/concepts/false-sharing.md).
+
+## `VirtualThreadScheduler` — what runs a virtual thread
+
+Run in a JVM with `-Djdk.virtualThreadScheduler.parallelism=1 -Djdk.virtualThreadScheduler.maxPoolSize=1`
+(the test forks one), the whole scheduler is a single carrier: every virtual thread reports it, and a
+virtual thread that blocks on another must really *unmount* or the program would deadlock. See
+[the concept card](../docs/concepts/virtual-thread-scheduler.md).
+
+## Lock-free structures and the ABA problem
+
+`MichaelScottQueue` is the non-blocking FIFO queue behind `ConcurrentLinkedQueue`: a permanent dummy
+node, and *helping* (a thread that finds `tail` lagging finishes the other thread's second step).
+`AbaDemo` reproduces the ABA problem **deterministically** by interleaving two logical threads by
+hand, then shows the version-stamp fix:
+
+```
+mvn -q -pl concurrency-jmm compile exec:exec -Dexec.mainClass=dev.sevenrungs.concurrency.AbaDemo
+```
+
+A first prediction in the demo's own javadoc ("C is lost") was wrong: running it showed that the
+popped B comes back as top and the live A vanishes, while C survives because B's stale `next` still
+points at it. The test asserts what actually happens. See
+[the concept card](../docs/concepts/lock-free-and-aba.md).

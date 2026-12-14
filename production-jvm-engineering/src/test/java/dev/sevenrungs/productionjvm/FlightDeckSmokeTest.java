@@ -2,7 +2,6 @@ package dev.sevenrungs.productionjvm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -20,10 +19,10 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * The exercise's fast, always-run check: starts {@link OrderHttpService} for real, confined to a
- * small cgroup under G1 (the one collector guaranteed to behave identically everywhere - the full
- * three-collector run under sustained load is a manual, README-documented step, same as every other
- * phase's heavier benchmark), fires real HTTP requests at it, and asserts the flight deck's
- * exported metrics are all present and sane.
+ * 1-CPU / 512 MB container profile under G1 (the one collector guaranteed to behave identically
+ * everywhere - the full three-collector run under sustained load is a manual, README-documented
+ * step, same as every other phase's heavier benchmark), fires real HTTP requests at it, and asserts
+ * the flight deck's exported metrics are all present and sane.
  */
 class FlightDeckSmokeTest {
 
@@ -36,15 +35,10 @@ class FlightDeckSmokeTest {
   @Test
   @Timeout(60)
   void flightDeckReportsRealMetricsForARealServiceUnderLoad() throws Exception {
-    assumeTrue(
-        ContainerCgroup.cgroupsAvailable(), "cgroup v1 cpu/memory controllers not writable here");
-
-    try (var cgroup = ContainerCgroup.create("test-flightdeck")) {
-      cgroup.setCpuQuota(100_000, 100_000); // 1 CPU
-      cgroup.setMemoryLimitBytes(512L * 1024 * 1024);
-
+    ContainerProfile profile = new ContainerProfile(1, 512L * 1024 * 1024);
+    {
       Process process =
-          cgroup.startJava(
+          profile.startJava(
               List.of(
                   "-XX:+UseG1GC",
                   "-cp",
@@ -98,10 +92,7 @@ class FlightDeckSmokeTest {
         assertTrue(
             Long.parseLong(m.group(5)) >= 0, "virtualThreadPinnedEvents must not be negative");
       } finally {
-        // Make sure a still-running child never outlives the cgroup try-with-resources below:
-        // on any failure above (an assertion, a timeout) the cgroup directory can't be removed
-        // while a live process is still a member of it, and destroyForcibly() itself does not
-        // block for the process to actually die.
+        // Never let a still-running child outlive a failed assertion or timeout above.
         process.destroyForcibly();
         process.waitFor(5, TimeUnit.SECONDS);
       }

@@ -1,14 +1,14 @@
 package dev.sevenrungs.nativeinterop;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
+import dev.sevenrungs.testkit.ForkedJvm;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -50,48 +50,29 @@ class MappedRingTest {
     // release/acquire VarHandle access modes are the only thing keeping their views of the mapped
     // file consistent - no shared Java heap, no monitors, nothing the JLS itself governs.
     ringFile = Files.createTempFile("ring-xproc-", ".bin");
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-    String classpath = System.getProperty("java.class.path");
 
-    Process producer = startRingProcess(javaBin, classpath, "produce");
-    Process consumer = startRingProcess(javaBin, classpath, "consume");
+    Process producer = startRingProcess("produce");
+    Process consumer = startRingProcess("consume");
 
-    String consumerOutput = awaitAndReadStdout(consumer, "consumer");
-    awaitAndReadStdout(producer, "producer");
+    var consumerResult = ForkedJvm.await(consumer, Duration.ofSeconds(45));
+    var producerResult = ForkedJvm.await(producer, Duration.ofSeconds(45));
+    assertEquals(0, consumerResult.exitCode(), "consumer: " + consumerResult.output());
+    assertEquals(0, producerResult.exitCode(), "producer: " + producerResult.output());
 
-    // This sandbox's JVM launcher prepends a "Picked up JAVA_TOOL_OPTIONS: ..." banner to stdout;
-    // MappedRing.main itself only ever prints the one line consume() produces, so take the last
-    // non-blank line rather than the whole captured output.
-    String[] lines = consumerOutput.strip().split("\\R");
-    String lastLine = lines[lines.length - 1];
-    assertEquals(String.valueOf(MappedRing.COUNT * (MappedRing.COUNT + 1) / 2), lastLine);
+    // A JVM launcher may prepend banners (e.g. "Picked up JAVA_TOOL_OPTIONS: ...") to stdout;
+    // MappedRing.main itself only ever prints the one line consume() produces, so compare the last
+    // line rather than the whole captured output.
+    assertEquals(
+        String.valueOf(MappedRing.COUNT * (MappedRing.COUNT + 1) / 2), consumerResult.lastLine());
   }
 
-  private Process startRingProcess(String javaBin, String classpath, String mode)
-      throws IOException {
-    return new ProcessBuilder(
-            javaBin,
-            "--enable-native-access=ALL-UNNAMED",
-            "-cp",
-            classpath,
-            "dev.sevenrungs.nativeinterop.MappedRing",
-            mode,
-            ringFile.toString())
-        .redirectErrorStream(true)
-        .start();
-  }
-
-  private static String awaitAndReadStdout(Process process, String label)
-      throws IOException, InterruptedException {
-    String output = new String(process.getInputStream().readAllBytes());
-    boolean finished = process.waitFor(45, TimeUnit.SECONDS);
-    if (!finished) {
-      process.destroyForcibly();
-      fail(label + " process did not finish within 45s; output so far: " + output);
-    }
-    if (process.exitValue() != 0) {
-      fail(label + " process exited with " + process.exitValue() + "; output: " + output);
-    }
-    return output;
+  private Process startRingProcess(String mode) throws IOException {
+    return ForkedJvm.start(
+        "--enable-native-access=ALL-UNNAMED",
+        "-cp",
+        System.getProperty("java.class.path"),
+        "dev.sevenrungs.nativeinterop.MappedRing",
+        mode,
+        ringFile.toString());
   }
 }

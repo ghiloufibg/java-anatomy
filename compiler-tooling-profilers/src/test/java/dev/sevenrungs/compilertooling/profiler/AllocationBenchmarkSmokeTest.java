@@ -2,10 +2,9 @@ package dev.sevenrungs.compilertooling.profiler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import dev.sevenrungs.testkit.ForkedJvm;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -23,36 +22,28 @@ class AllocationBenchmarkSmokeTest {
   @Test
   @Timeout(120)
   void allFourVariantsRunCleanlyUnderARealMinimalJmhPass() throws Exception {
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     String classpath = System.getProperty("java.class.path");
 
     Process process =
-        new ProcessBuilder(
-                javaBin,
-                "-cp",
-                classpath,
-                "org.openjdk.jmh.Main",
-                "AllocationBenchmarks",
-                "-f",
-                "1",
-                "-wi",
-                "1",
-                "-i",
-                "1",
-                "-w",
-                "200ms",
-                "-r",
-                "200ms")
-            .redirectErrorStream(true)
-            .start();
+        ForkedJvm.start(
+            "-cp",
+            classpath,
+            "org.openjdk.jmh.Main",
+            "AllocationBenchmarks",
+            "-f",
+            "1",
+            "-wi",
+            "1",
+            "-i",
+            "1",
+            "-w",
+            "200ms",
+            "-r",
+            "200ms");
 
-    String output = new String(process.getInputStream().readAllBytes());
-    boolean finished = process.waitFor(100, TimeUnit.SECONDS);
-    if (!finished) {
-      process.destroyForcibly();
-      fail("JMH run did not finish within 100s; output so far: " + output);
-    }
-    assertEquals(0, process.exitValue(), "JMH run must exit cleanly; output: " + output);
+    var result = ForkedJvm.await(process, Duration.ofSeconds(100));
+    String output = result.output();
+    assertEquals(0, result.exitCode(), "JMH run must exit cleanly; output: " + output);
 
     for (String benchmark : new String[] {"baseline", "classFileApi", "asm", "byteBuddy"}) {
       assertTrue(

@@ -40,6 +40,27 @@
   <build>
     <plugins>
       <plugin>
+        <!-- compiles jvm-testkit's one helper source into this module's TEST sources, so every
+             `-pl <module>` command works standalone (no sibling module to resolve from a repo) -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <id>add-testkit-sources</id>
+            <phase>generate-test-sources</phase>
+            <goals>
+              <goal>add-test-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${project.basedir}/../jvm-testkit/src/main/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
         <!-- computes this module's runtime classpath (target/classes + jol-core.jar) into a
              property, so exec:exec's forked `java` can be given a real -cp without needing
              exec:java's in-process classloading (which, like preview classes in concurrency-jmm,
@@ -64,7 +85,7 @@
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
         <configuration>
-          <executable>java</executable>
+          <executable>${java.home}/bin/java</executable>
           <arguments>
             <argument>--add-opens</argument>
             <argument>java.base/java.lang=ALL-UNNAMED</argument>
@@ -74,6 +95,100 @@
             <argument>${exec.programArgs}</argument>
           </arguments>
         </configuration>
+        <!-- Named runs, so README commands are the same in every shell on every OS:
+             `mvn -q -pl jvm-internals compile exec:exec@gc-g1`. Logs land in target/, never in a
+             hard-coded OS directory. An execution's <arguments> replaces the list above. -->
+        <executions>
+          <execution>
+            <id>layout-probe-compact</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>--add-opens</argument>
+                <argument>java.base/java.lang=ALL-UNNAMED</argument>
+                <argument>-XX:+UseCompactObjectHeaders</argument>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}${path.separator}${jvminternals.runtimeClasspath}</argument>
+                <argument>dev.sevenrungs.jvminternals.LayoutProbe</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>gc-g1</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-Xmx32m</argument>
+                <argument>-XX:+UseG1GC</argument>
+                <argument>-Xlog:gc*,gc+heap=debug,gc+phases=debug:file=${project.build.directory}/gc-g1.log</argument>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}</argument>
+                <argument>dev.sevenrungs.jvminternals.exercise.AllocationWorkload</argument>
+                <argument>5000000</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>gc-zgc</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-Xmx64m</argument>
+                <argument>-XX:+UseZGC</argument>
+                <argument>-Xlog:gc*,gc+heap=debug,gc+phases=debug:file=${project.build.directory}/gc-zgc.log</argument>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}</argument>
+                <argument>dev.sevenrungs.jvminternals.exercise.AllocationWorkload</argument>
+                <argument>4000000</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>gc-shenandoah</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <!-- Shenandoah is a property of the JVM build: if this JVM lacks it (or, as with
+                   GraalVM's Graal JIT, refuses to run with it) the run fails with the JVM's own
+                   message; the crash report is kept in target/, not the module directory. -->
+              <successCodes>
+                <successCode>0</successCode>
+                <successCode>1</successCode>
+              </successCodes>
+              <arguments>
+                <argument>-Xmx64m</argument>
+                <argument>-XX:+UseShenandoahGC</argument>
+                <argument>-XX:ErrorFile=${project.build.directory}/hs_err_shenandoah.log</argument>
+                <argument>-Xlog:gc*,gc+heap=debug,gc+phases=debug:file=${project.build.directory}/gc-shenandoah.log</argument>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}</argument>
+                <argument>dev.sevenrungs.jvminternals.exercise.AllocationWorkload</argument>
+                <argument>4000000</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>gc-autopsy</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}</argument>
+                <argument>dev.sevenrungs.jvminternals.exercise.GcAutopsyReport</argument>
+                <argument>${project.build.directory}/gc-g1.log</argument>
+              </arguments>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
