@@ -7,8 +7,10 @@ poms and READMEs with `PlatformScan` and fails the build on:
 - shells and C toolchains (`sh`, `bash`, `cmd`, `gcc`, `-lz`), `System.load`;
 - branching on `os.name`/`os.arch`, `File.separator`;
 - skipped tests (`Assumptions`, `@Disabled`, `@EnabledOnOs`, ...);
-- `printf`/`String.format` without a `Locale`, and default-charset constructors, including calls
-  split across lines;
+- `printf`/`String.format` without a `Locale`, and **any** `.formatted(...)` (it has no `Locale`
+  overload, and its `%` sits in the receiver literal before the call, which the printf rule cannot
+  see - a gap found when merging code written without these guards); default-charset constructors;
+  all including calls split across lines;
 - `<executable>java</executable>` (resolves from `PATH`);
 - in READMEs: POSIX-only commands (`$(...)`, backslash continuations, `export`);
 - any C source file.

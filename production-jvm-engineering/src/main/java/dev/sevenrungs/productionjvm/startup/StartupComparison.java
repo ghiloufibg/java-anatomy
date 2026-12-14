@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
@@ -48,6 +49,7 @@ public final class StartupComparison {
     System.out.println("|---|---:|---:|---:|---:|---:|---:|---:|");
     for (StartupResult r : results.values()) {
       System.out.printf(
+          Locale.ROOT,
           "| %s | %d ms | %d ms | %d ms | %d / %d (%.0f%%) | %.1f MB | %s | %s |%n",
           r.mode().description(),
           r.bestWallMillis(),
@@ -57,14 +59,17 @@ public final class StartupComparison {
           r.loadedClasses(),
           100 * r.sharedFraction(),
           (r.metaspaceUsedKb() + r.classSpaceUsedKb()) / 1024.0,
-          r.archiveBytes() == 0 ? "-" : "%.1f MB".formatted(r.archiveBytes() / 1_048_576.0),
+          r.archiveBytes() == 0
+              ? "-"
+              : String.format(Locale.ROOT, "%.1f MB", r.archiveBytes() / 1_048_576.0),
           r == baseline
               ? "baseline"
-              : "%+.0f%%"
-                  .formatted(
-                      100.0
-                          * (r.medianWallMillis() - baseline.medianWallMillis())
-                          / baseline.medianWallMillis()));
+              : String.format(
+                  Locale.ROOT,
+                  "%+.0f%%",
+                  100.0
+                      * (r.medianWallMillis() - baseline.medianWallMillis())
+                      / baseline.medianWallMillis()));
     }
   }
 

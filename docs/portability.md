@@ -33,6 +33,7 @@ exception carries `platform-ok: <reason>`; there is currently one.
 | Varies with | Example | Handling |
 |---|---|---|
 | JVM **build** (not OS) | Shenandoah missing, or refused under GraalVM's Graal JIT | detect by running it; assert *both* outcomes ([`GcMultiCollectorSmokeTest`](../jvm-internals/src/test/java/dev/sevenrungs/jvminternals/exercise/GcMultiCollectorSmokeTest.java)) |
+| JVM **build**: JVMCI (GraalVM) | the JEP 483 AOT cache serves 99.2% of classes on OpenJDK 25.0.1 but 93.1% on GraalVM CE 25.0.2; a *measured* live heap includes Graal's own data, so heap-vs-JOL checks drift | strict thresholds stay where they were measured to hold; on a build whose `java.vm.version` contains `jvmci` the AOT floor is 0.90 and the heap-measured tolerances widen, while the exact (JOL) claims stay strict ([`StartupComparisonTest`](../production-jvm-engineering/src/test/java/dev/sevenrungs/productionjvm/startup/StartupComparisonTest.java), [`FootprintComparisonTest`](../jvm-internals/src/test/java/dev/sevenrungs/jvminternals/footprint/FootprintComparisonTest.java)); both JDKs are run |
 | CPU / memory | default heap = ¼ of RAM; core count | pin with flags (`-Xmx`, `ContainerProfile`) |
 | Hardware memory model, JIT timing, SIMD width | store-buffering reorderings, allocation trends | print, never assert; assert only what the JLS/JVMS guarantees |
 | Kernel features | CFS throttling, cgroups | not reproduced; kept as recorded evidence plus a parser ([`CpuStatParser`](../production-jvm-engineering/src/main/java/dev/sevenrungs/productionjvm/CpuStatParser.java)) |

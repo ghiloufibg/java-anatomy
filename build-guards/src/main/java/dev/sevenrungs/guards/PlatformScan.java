@@ -67,8 +67,14 @@ public final class PlatformScan {
               "a skipped test is a green build that proved nothing"),
           wholeFileRule(
               "locale-format",
-              "\\b(printf|format|formatted)\\(\\s*+(?!Locale\\b)(?=[^;]*%)",
+              "\\b(printf|format)\\(\\s*+(?!Locale\\b)(?=[^;]*%)",
               "formats numbers with the host's default locale (1.5 vs 1,5); pass Locale.ROOT"),
+          // String.formatted has no Locale overload, and its '%' sits in the receiver literal
+          // BEFORE the call, so the rule above cannot see it: ban the method outright.
+          rule(
+              "formatted-no-locale",
+              "\\.formatted\\(",
+              "String.formatted always uses the default locale; use String.format(Locale.ROOT, ...)"),
           wholeFileRule(
               "default-charset",
               "\\.getBytes\\(\\)"

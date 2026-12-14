@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -72,16 +73,23 @@ public final class FootprintEstimator {
       histogram = live.histogram();
       arrays = live.arrays();
       System.out.printf(
+          Locale.ROOT,
           "Histogram: HistogramProbe's live set for %,d orders (minus an idle probe), captured"
               + " under %s, array lengths sampled by JFR%n%n",
-          LoadProfile.MEDIUM.orders(), source);
+          LoadProfile.MEDIUM.orders(),
+          source);
     } else {
       histogram = LiveHistogram.parse(Files.readString(Path.of(args[0])));
-      source = args.length > 1 ? JvmMemoryConfig.valueOf(args[1]) : JvmMemoryConfig.DEFAULT;
+      source =
+          args.length > 1 && !args[1].isBlank()
+              ? JvmMemoryConfig.valueOf(args[1])
+              : JvmMemoryConfig.DEFAULT;
       classpath = args.length > 2 ? args[2] : "";
       arrays =
-          args.length > 3 ? ArrayLengthSamples.read(Path.of(args[3])) : ArrayLengthSamples.none();
-      System.out.printf("Histogram: %s, captured under %s%n%n", args[0], source);
+          args.length > 3 && !args[3].isBlank()
+              ? ArrayLengthSamples.read(Path.of(args[3]))
+              : ArrayLengthSamples.none();
+      System.out.printf(Locale.ROOT, "Histogram: %s, captured under %s%n%n", args[0], source);
     }
 
     Map<JvmMemoryConfig, FootprintEstimate> estimates =
@@ -92,6 +100,7 @@ public final class FootprintEstimator {
     System.out.println("|---|---:|---:|---:|---:|---:|---:|---:|");
     for (FootprintEstimate e : estimates.values()) {
       System.out.printf(
+          Locale.ROOT,
           "| %s | %s | %s | %+.1f%% | %s | %s | %s | %s |%n",
           e.target().description(),
           mb(e.bytesBefore()),
@@ -110,6 +119,7 @@ public final class FootprintEstimator {
       System.out.println("|---|---:|---:|---:|---:|");
       for (ClassEstimate c : compact.topMovers(10)) {
         System.out.printf(
+            Locale.ROOT,
             "| %s%s | %,d | %s | %s | %s |%n",
             c.className(),
             switch (c.kind()) {
@@ -273,10 +283,10 @@ public final class FootprintEstimator {
   }
 
   private static String mb(long bytes) {
-    return "%.1f MB".formatted(bytes / 1_048_576.0);
+    return String.format(Locale.ROOT, "%.1f MB", bytes / 1_048_576.0);
   }
 
   private static String signedMb(long bytes) {
-    return "%+.1f MB".formatted(bytes / 1_048_576.0);
+    return String.format(Locale.ROOT, "%+.1f MB", bytes / 1_048_576.0);
   }
 }

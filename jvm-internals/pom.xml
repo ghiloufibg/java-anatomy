@@ -22,6 +22,12 @@
     <!-- extra program argument for rungs/tools that read args[] (e.g. GcAutopsyReport's log
          file path); override with -Dexec.programArgs=... -->
     <exec.programArgs></exec.programArgs>
+      <!-- inputs of exec:exec@footprint-estimate, one argv element each (exec:exec does no splitting);
+         a blank value means "not given" -->
+    <estimate.histogram></estimate.histogram>
+    <estimate.config>DEFAULT</estimate.config>
+    <estimate.classpath></estimate.classpath>
+    <estimate.jfr></estimate.jfr>
   </properties>
 
   <dependencies>
@@ -171,6 +177,25 @@
                 <argument>${project.build.outputDirectory}</argument>
                 <argument>dev.sevenrungs.jvminternals.exercise.AllocationWorkload</argument>
                 <argument>4000000</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>footprint-estimate</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <configuration>
+              <arguments>
+                <argument>--add-opens</argument>
+                <argument>java.base/java.lang=ALL-UNNAMED</argument>
+                <argument>-cp</argument>
+                <argument>${project.build.outputDirectory}${path.separator}${jvminternals.runtimeClasspath}</argument>
+                <argument>dev.sevenrungs.jvminternals.footprint.estimate.FootprintEstimator</argument>
+                <argument>${estimate.histogram}</argument>
+                <argument>${estimate.config}</argument>
+                <argument>${estimate.classpath}</argument>
+                <argument>${estimate.jfr}</argument>
               </arguments>
             </configuration>
           </execution>

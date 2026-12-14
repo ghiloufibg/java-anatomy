@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -69,9 +70,11 @@ public final class SavingsAttributionReport {
       int orders = LoadProfile.MEDIUM.orders();
       capture = captureDemo(orders);
       System.out.printf(
+          Locale.ROOT,
           "HistogramProbe holding %,d orders under AllocationAgent (asm) and JFR allocation"
               + " sampling, application prefix %s%n%n",
-          orders, DEMO_PREFIX);
+          orders,
+          DEMO_PREFIX);
     } else {
       source = args.length > 2 ? JvmMemoryConfig.valueOf(args[2]) : source;
       classpath = args.length > 3 ? args[3] : "";
@@ -98,6 +101,7 @@ public final class SavingsAttributionReport {
     for (AllocationAttribution a : byConfig.values()) {
       long total = a.attributedDelta() + a.callerDelta() + a.unattributedDelta();
       System.out.printf(
+          Locale.ROOT,
           "| %s | %s | %s | %s | %s |%n",
           a.target().description(),
           mb(total),
@@ -113,8 +117,12 @@ public final class SavingsAttributionReport {
       System.out.println("|---|---|---:|---:|");
       for (SiteSaving s : compact.sites().stream().limit(10).toList()) {
         System.out.printf(
+            Locale.ROOT,
             "| %s | %s | %,d | %s |%n",
-            s.location(), s.className(), s.allocations(), mb(s.delta()));
+            s.location(),
+            s.className(),
+            s.allocations(),
+            mb(s.delta()));
       }
       System.out.println(
           "\nCompact headers, allocated inside the JDK, by calling method (JFR, sampled):\n");
@@ -122,16 +130,24 @@ public final class SavingsAttributionReport {
       System.out.println("|---|---|---:|---:|");
       for (CallerSaving c : compact.callers().stream().limit(10).toList()) {
         System.out.printf(
+            Locale.ROOT,
             "| %s | %s | %.1f MB | %s |%n",
-            c.location(), c.className(), c.sampledBytes() / 1_048_576.0, mb(c.delta()));
+            c.location(),
+            c.className(),
+            c.sampledBytes() / 1_048_576.0,
+            mb(c.delta()));
       }
       System.out.println("\nCompact headers, still unattributed:\n");
       System.out.println("| Class | Live | Seen by agent | Change |");
       System.out.println("|---|---:|---:|---:|");
       for (Unattributed u : compact.unattributed().stream().limit(10).toList()) {
         System.out.printf(
+            Locale.ROOT,
             "| %s | %,d | %,d | %s |%n",
-            u.className(), u.liveInstances(), u.seenAllocations(), mb(u.delta()));
+            u.className(),
+            u.liveInstances(),
+            u.seenAllocations(),
+            mb(u.delta()));
       }
     }
   }
@@ -187,10 +203,11 @@ public final class SavingsAttributionReport {
   }
 
   private static String withShare(long part, long total) {
-    return "%s (%.0f%%)".formatted(mb(part), total == 0 ? 0 : 100.0 * part / total);
+    return String.format(
+        Locale.ROOT, "%s (%.0f%%)", mb(part), total == 0 ? 0 : 100.0 * part / total);
   }
 
   private static String mb(long bytes) {
-    return "%+.1f MB".formatted(bytes / 1_048_576.0);
+    return String.format(Locale.ROOT, "%+.1f MB", bytes / 1_048_576.0);
   }
 }

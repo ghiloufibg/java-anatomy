@@ -76,8 +76,7 @@ application code?*
   JVM launch, so separate JVMs are the only honest comparison) and prints the table below.
 
 ```
-mvn -q -pl jvm-internals compile exec:exec \
-    -Dexec.mainClass=dev.sevenrungs.jvminternals.footprint.FootprintComparison
+mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.footprint.FootprintComparison
 # optional: -Dexec.programArgs=0.2 scales every load down for a quicker run
 ```
 
@@ -133,10 +132,9 @@ JFR recording:
 
 ```
 jcmd <pid> GC.class_histogram > app.histo          # forces a full GC, counts live objects
-java -cp jvm-internals/target/classes:$JOL_JAR \
-    dev.sevenrungs.jvminternals.footprint.estimate.FootprintEstimator \
-    app.histo DEFAULT path/to/app.jar [app.jfr]    # source config, the app's classpath, and
-                                                   # optionally an old-object recording
+mvn -q -pl jvm-internals compile exec:exec@footprint-estimate -Destimate.histogram=app.histo -Destimate.config=DEFAULT -Destimate.classpath=path/to/app.jar -Destimate.jfr=app.jfr
+# -Destimate.config: the config the histogram was captured under; -Destimate.classpath: the app's
+# classpath; -Destimate.jfr: optional old-object recording (leave it out for none)
 ```
 
 The recording, if given, comes from running the application with `OldObjectRecording.flags`:

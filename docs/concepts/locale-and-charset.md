@@ -16,5 +16,6 @@
    remains.
 6. **Pitfalls** — output meant for machines (parsed by a test, a log shipper, a CSV) must use
    `Locale.ROOT`; output meant for people may use the user's locale deliberately.
+6b. **The `formatted` blind spot** — `"%.1f MB".formatted(x)` is just as locale-dependent as `printf`, but a rule that looks for `%` *after* the call's `(` never sees it (the `%` is in the receiver). The guard first missed ten such calls in code merged from another contributor, one of which made `FootprintComparisonTest` throw `NumberFormatException` on `"443,67"`. `String.formatted` has no `Locale` overload, so the guard now bans it: use `String.format(Locale.ROOT, ...)`.
 7. **Portability** — `build-guards` rules `locale-format` and `default-charset` reject unqualified
    calls (including calls split across lines) so this cannot return.

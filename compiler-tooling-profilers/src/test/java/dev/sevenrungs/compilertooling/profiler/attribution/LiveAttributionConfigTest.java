@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.sevenrungs.jvminternals.footprint.JvmMemoryConfig;
 import java.io.File;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
@@ -13,14 +15,19 @@ class LiveAttributionConfigTest {
 
   // the shape of `jcmd <pid> VM.flags -all` lines on JDK 25.0.1
   static String flags(String compact, String ccp, String oops, String alignment) {
-    return """
+    return String.format(
+        Locale.ROOT,
+        """
         [Global flags]
              int ObjectAlignmentInBytes                   = %s                              {product lp64_product} {default}
             bool UseCompactObjectHeaders                  = %s                          {product lp64_product} {default}
             bool UseCompressedClassPointers               = %s                           {product lp64_product} {default}
             bool UseCompressedOops                        = %s                           {product lp64_product} {ergonomic}
-        """
-        .formatted(alignment, compact, ccp, oops);
+        """,
+        alignment,
+        compact,
+        ccp,
+        oops);
   }
 
   @Test
@@ -54,12 +61,17 @@ class LiveAttributionConfigTest {
 
   @Test
   void relativeClasspathEntriesResolveAgainstTheTargetsWorkingDirectory() {
+    // Absolute paths are built from this machine's own filesystem root, so the test means the same
+    // thing on every OS (a literal "/srv/app" is not absolute on Windows, which has drive letters).
+    Path root = Path.of("").toAbsolutePath().getRoot();
+    Path workingDir = root.resolve("srv").resolve("app");
+    Path shared = root.resolve("opt").resolve("shared").resolve("dep.jar");
+
     var props = new Properties();
-    props.setProperty("user.dir", "/srv/app");
-    props.setProperty(
-        "java.class.path", "lib/app.jar" + File.pathSeparator + "/opt/shared/dep.jar");
+    props.setProperty("user.dir", workingDir.toString());
+    props.setProperty("java.class.path", Path.of("lib", "app.jar") + File.pathSeparator + shared);
     assertEquals(
-        "/srv/app/lib/app.jar" + File.pathSeparator + "/opt/shared/dep.jar",
+        workingDir.resolve("lib").resolve("app.jar") + File.pathSeparator + shared,
         LiveAttribution.classpathOf(props));
   }
 }

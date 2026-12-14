@@ -4,6 +4,7 @@ import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import javax.management.JMException;
@@ -93,7 +94,9 @@ public record LiveHistogram(List<Entry> entries) {
     var rows = new StringBuilder();
     int i = 1;
     for (Entry e : entries) {
-      rows.append("%5d: %13d %14d  %s%n".formatted(i++, e.instances(), e.bytes(), e.className()));
+      rows.append(
+          String.format(
+              Locale.ROOT, "%5d: %13d %14d  %s%n", i++, e.instances(), e.bytes(), e.className()));
     }
     return rows.toString();
   }

@@ -184,9 +184,8 @@ The classes:
   tests' `AgentProcessSupport`, which now delegates to it, so the CLI can use it too.
 
 ```
-mvn -q install -DskipTests -pl jvm-internals -am      # once: puts jvm-internals in ~/.m2
-mvn -q -pl compiler-tooling-profilers compile exec:exec \
-    -Dexec.mainClass=dev.sevenrungs.compilertooling.profiler.attribution.SavingsAttributionReport
+mvn -q install -DskipTests -pl jvm-internals -am      # once: installs jvm-internals into your local Maven repository
+mvn -q -pl compiler-tooling-profilers compile exec:exec -Dexec.mainClass=dev.sevenrungs.compilertooling.profiler.attribution.SavingsAttributionReport
 ```
 
 (`-am` can't be combined with `exec:exec` here: it would try to run the main class in the parent
@@ -196,10 +195,8 @@ Against a real application, run it once under the agent and a JFR old-object rec
 capture a histogram while it holds its steady-state live set:
 
 ```
-java -javaagent:profilers.jar=asm:com.acme. \
-     -XX:FlightRecorderOptions:old-object-queue-size=100000 \
-     -XX:StartFlightRecording:filename=app.jfr,jdk.OldObjectSample#enabled=true,jdk.OldObjectSample#stackTrace=true,jdk.OldObjectSample#cutoff=0s \
-     -jar app.jar > agent.txt                          # agent report on stdout at exit
+java -javaagent:profilers.jar=asm:com.acme. -XX:FlightRecorderOptions:old-object-queue-size=100000 -XX:StartFlightRecording:filename=app.jfr,jdk.OldObjectSample#enabled=true,jdk.OldObjectSample#stackTrace=true,jdk.OldObjectSample#cutoff=0s -jar app.jar > agent.txt
+# the agent report is written to stdout at exit, hence the redirect to agent.txt
 jcmd <pid> GC.class_histogram > app.histo              # while it runs
 SavingsAttributionReport app.histo agent.txt DEFAULT app.jar app.jfr com.acme.
 ```

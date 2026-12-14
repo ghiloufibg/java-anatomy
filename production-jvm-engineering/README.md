@@ -208,8 +208,7 @@ buys on the same workload:
   counts how many classes came from the archive (`source: shared objects file`).
 
 ```
-mvn -q -pl production-jvm-engineering compile exec:java \
-    -Dexec.mainClass=dev.sevenrungs.productionjvm.startup.StartupComparison -Dexec.args=7
+mvn -q -pl production-jvm-engineering compile exec:java -Dexec.mainClass=dev.sevenrungs.productionjvm.startup.StartupComparison -Dexec.args=7
 ```
 
 Captured on this JDK (25.0.1), 7 runs per mode:

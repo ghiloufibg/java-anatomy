@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -68,8 +69,12 @@ public final class LiveAttribution {
     LiveCapture live =
         capture(Long.parseLong(args[0]), args[1], Duration.ofSeconds(Long.parseLong(args[2])));
     System.out.printf(
+        Locale.ROOT,
         "JVM %s watched for %ss, application prefix %s, running as %s%n%n",
-        args[0], args[2], args[1], live.source());
+        args[0],
+        args[2],
+        args[1],
+        live.source());
     SavingsAttributionReport.print(
         SavingsAttributionReport.attributeAll(live.capture(), live.source(), live.classpath()));
   }

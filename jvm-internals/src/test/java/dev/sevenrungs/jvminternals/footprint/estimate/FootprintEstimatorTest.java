@@ -9,6 +9,7 @@ import dev.sevenrungs.jvminternals.footprint.LoadProfile;
 import dev.sevenrungs.jvminternals.footprint.OrderGraph;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -64,12 +65,18 @@ class FootprintEstimatorTest {
             assertTrue(
                 Math.abs(error) <= e.uncertaintyBytes(),
                 () ->
-                    "%s: predicted %,d B +/- %,d, measured %,d B"
-                        .formatted(target, e.bytesAfter(), e.uncertaintyBytes(), real)),
+                    String.format(
+                        Locale.ROOT,
+                        "%s: predicted %,d B +/- %,d, measured %,d B",
+                        target,
+                        e.bytesAfter(),
+                        e.uncertaintyBytes(),
+                        real)),
         () ->
             assertTrue(
                 Math.abs(error) <= 0.03 * real,
-                () -> "%s: off by %.1f%%".formatted(target, 100.0 * error / real)));
+                () ->
+                    String.format(Locale.ROOT, "%s: off by %.1f%%", target, 100.0 * error / real)));
   }
 
   @ParameterizedTest
@@ -81,8 +88,12 @@ class FootprintEstimatorTest {
     assertEquals(
         Math.signum(measuredChange),
         Math.signum(predictedChange),
-        "%s: predicted %+.1f%%, measured %+.1f%%"
-            .formatted(target, predictedChange, measuredChange));
+        String.format(
+            Locale.ROOT,
+            "%s: predicted %+.1f%%, measured %+.1f%%",
+            target,
+            predictedChange,
+            measuredChange));
   }
 
   @ParameterizedTest
@@ -147,12 +158,18 @@ class FootprintEstimatorTest {
             assertTrue(
                 Math.abs(error) <= e.uncertaintyBytes() + 0.005 * real,
                 () ->
-                    "%s: predicted %,d B +/- %,d, measured %,d B"
-                        .formatted(target, e.bytesAfter(), e.uncertaintyBytes(), real)),
+                    String.format(
+                        Locale.ROOT,
+                        "%s: predicted %,d B +/- %,d, measured %,d B",
+                        target,
+                        e.bytesAfter(),
+                        e.uncertaintyBytes(),
+                        real)),
         () ->
             assertTrue(
                 Math.abs(error) <= 0.01 * real,
-                () -> "%s: off by %.2f%%".formatted(target, 100.0 * error / real)));
+                () ->
+                    String.format(Locale.ROOT, "%s: off by %.2f%%", target, 100.0 * error / real)));
   }
 
   @Test
@@ -164,7 +181,8 @@ class FootprintEstimatorTest {
     long sampledError = Math.abs(sampled.get(JvmMemoryConfig.ALIGNMENT_16).bytesAfter() - real);
     assertTrue(
         sampledError < uniformError,
-        "sampled off by %,d B, uniform by %,d B".formatted(sampledError, uniformError));
+        String.format(
+            Locale.ROOT, "sampled off by %,d B, uniform by %,d B", sampledError, uniformError));
   }
 
   private static LiveHistogram liveSetUnder(JvmMemoryConfig config) {

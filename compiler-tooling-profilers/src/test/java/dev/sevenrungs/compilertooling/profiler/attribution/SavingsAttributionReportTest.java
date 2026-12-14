@@ -12,6 +12,7 @@ import dev.sevenrungs.jvminternals.footprint.LoadProfile;
 import dev.sevenrungs.jvminternals.footprint.OrderGraph;
 import dev.sevenrungs.jvminternals.footprint.estimate.FootprintEstimate;
 import dev.sevenrungs.jvminternals.footprint.estimate.FootprintEstimator;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -77,7 +78,9 @@ class SavingsAttributionReportTest {
     AllocationAttribution a = attributions.get(target);
     long total = a.attributedDelta() + a.callerDelta() + a.unattributedDelta();
     double left = Math.abs(a.unattributedDelta() / (double) total);
-    assertTrue(left < 0.10, "%s: %.1f%% left unattributed".formatted(target, 100 * left));
+    assertTrue(
+        left < 0.10,
+        String.format(Locale.ROOT, "%s: %.1f%% left unattributed", target, 100 * left));
   }
 
   @Test
@@ -130,7 +133,13 @@ class SavingsAttributionReportTest {
               .sum();
       assertTrue(
           toOrder <= 0.95 * classChange, // both negative: at least 95% of the saving
-          () -> "%s: %,d of %,d B credited to order()".formatted(jdkMade, toOrder, classChange));
+          () ->
+              String.format(
+                  Locale.ROOT,
+                  "%s: %,d of %,d B credited to order()",
+                  jdkMade,
+                  toOrder,
+                  classChange));
     }
   }
 

@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -70,6 +71,7 @@ public final class StartupWorkload {
       throw new IllegalStateException("workload computed the wrong answer");
     }
     System.out.printf(
+        Locale.ROOT,
         "STARTUP mainMillis=%d loadedClasses=%d metaspaceUsedKb=%d classSpaceUsedKb=%d%n",
         mainMillis,
         ManagementFactory.getClassLoadingMXBean().getLoadedClassCount(),

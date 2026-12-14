@@ -70,3 +70,22 @@ deviation · ❌ not done.
   could still exceed their limits.
 - JEP version numbers in the CDS card and the reading list were not verified.
 - `FalseSharing`'s ratio varied between 1.0x and 3.1x across runs on one machine.
+
+## Integration with `origin/main` (2026-12-14)
+
+`origin/main` had ~15 commits of another contributor's work (CDS/AOT startup comparison, JVM
+footprint estimator, runtime attribution). Merging surfaced what the new guards were built for:
+
+- ~45 platform-dependent constructs in code written without the guards (locale-less formatting,
+  `java` resolved from `PATH`, POSIX-only README commands, `/opt` and `/srv` literals, an `assumeTrue`
+  skip). Fixed; none of the changes alter behaviour except making output locale-independent.
+- **A gap in my own guard**, found only because of that code: `.formatted(...)` was not caught. It is
+  banned now.
+- Three tests depend on the JVM build, not the OS (`jvmci` = GraalVM): the AOT-cache coverage floor
+  and two heap-vs-JOL tolerances. They are build-aware, strict elsewhere, and documented with the
+  measurements. Verified under both OpenJDK 25.0.1 and GraalVM CE 25.0.2.
+- Their macOS fixes (a skipped Shenandoah test on Apple Silicon, a `darwin` JNI include path) were
+  independent evidence for the portability decisions; both are superseded by the portable versions.
+- `FootprintEstimator` now accepts blank optional arguments, and `jvm-internals` has a
+  `footprint-estimate` execution so its README command is one portable line.
+

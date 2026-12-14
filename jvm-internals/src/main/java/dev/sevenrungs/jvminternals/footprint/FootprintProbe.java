@@ -2,6 +2,7 @@ package dev.sevenrungs.jvminternals.footprint;
 
 import java.lang.management.ManagementFactory;
 import java.util.Arrays;
+import java.util.Locale;
 import org.openjdk.jol.info.GraphLayout;
 import org.openjdk.jol.vm.VM;
 
@@ -50,9 +51,15 @@ public final class FootprintProbe {
         (int) vm.fieldOffset(HeaderProbe.class.getDeclaredField("firstField")); // 8, 12 or 16
     int reference = vm.arrayIndexScale("java.lang.Object"); // 4 = compressed oops
     System.out.printf(
+        Locale.ROOT,
         "FOOTPRINT orders=%d headerBytes=%d referenceBytes=%d alignmentBytes=%d"
             + " jolBytesPerOrder=%.2f liveHeapBytes=%d%n",
-        orders, header, reference, vm.objectAlignment(), jolBytesPerOrder, after - before);
+        orders,
+        header,
+        reference,
+        vm.objectAlignment(),
+        jolBytesPerOrder,
+        after - before);
     sink = live.length; // keep `live` reachable until after the second measurement
   }
 

@@ -1,6 +1,7 @@
 package dev.sevenrungs.jvminternals.footprint;
 
 import java.util.EnumMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -35,6 +36,7 @@ public final class FootprintComparison {
       FootprintResult baseline = results.get(JvmMemoryConfig.DEFAULT);
       for (FootprintResult r : results.values()) {
         System.out.printf(
+            Locale.ROOT,
             "| %s | %,d | %s | %d B | %d B | %d B | %.1f | %.1f MB | %s |%n",
             load,
             r.orders(),
@@ -47,6 +49,7 @@ public final class FootprintComparison {
             r == baseline
                 ? "baseline"
                 : String.format(
+                    Locale.ROOT,
                     "%+.1f%% (%+.1f MB)",
                     r.heapChangePercent(baseline),
                     (r.liveHeapBytes() - baseline.liveHeapBytes()) / 1_048_576.0));

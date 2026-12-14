@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.openjdk.jol.info.ClassLayout;
@@ -96,12 +97,17 @@ public final class SizeOracle {
       if (name.startsWith("[")) {
         String component = arrayComponent(name);
         System.out.printf(
-            "ARRAY %s %d %d%n", name, vm.arrayBaseOffset(component), vm.arrayIndexScale(component));
+            Locale.ROOT,
+            "ARRAY %s %d %d%n",
+            name,
+            vm.arrayBaseOffset(component),
+            vm.arrayIndexScale(component));
         continue;
       }
       try {
         Class<?> c = Class.forName(name, false, loader);
-        System.out.printf("OBJECT %s %d%n", name, ClassLayout.parseClass(c).instanceSize());
+        System.out.printf(
+            Locale.ROOT, "OBJECT %s %d%n", name, ClassLayout.parseClass(c).instanceSize());
       } catch (Throwable e) { // ClassNotFound for hidden classes, LinkageError, JOL refusals
         System.out.println("UNRESOLVED " + name);
       }

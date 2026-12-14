@@ -43,6 +43,15 @@ class PlatformScanTest {
   }
 
   @Test
+  void flagsFormattedBecauseItHasNoLocaleOverload() {
+    var r = PlatformScan.SOURCE_RULES;
+    // the '%' is in the receiver, before the call: the printf/format rule cannot see it
+    assertEquals(List.of("formatted-no-locale"), ids("return \"%.1f MB\".formatted(x);", r));
+    assertEquals(List.of("formatted-no-locale"), ids("  .formatted(a, b)", r));
+    assertTrue(ids("String.format(Locale.ROOT, \"%.1f MB\", x)", r).isEmpty());
+  }
+
+  @Test
   void acceptsExplicitLocaleCharsetAndTheExemptionMarker() {
     var r = PlatformScan.SOURCE_RULES;
     assertTrue(ids("System.out.printf(Locale.ROOT, \"%.2f%n\", x);", r).isEmpty());
