@@ -214,11 +214,9 @@ New small module `build-guards` (JUnit only, plain Java, runs in `mvnw verify` o
 5. D2–D4 (libc exercise, errno, bench rewrite).
 6. Flip guards to blocking; then resume content waves.
 
-## 9. Decisions needed from the owner
+## 9. Decisions
 
-(Resolved: Shenandoah = detect and assert both outcomes; Docker/devcontainer = removed; CI = none;
-arm64 matrix = moot.) Remaining:
-
-1. Accept removing zlib (our binding hard-codes the Linux name `libz.so.1`; the library itself is
-   cross-platform), the JNI baseline and the live CFS-throttling demo (kept as docs and recorded
-   results), per §7?
+All settled with the owner; see [ADR 0005](../docs/adr/0005-settled-decisions.md) for the table and
+rationale. In short: zlib, the JNI baseline and the live CFS demo were removed (kept as docs and
+recorded results); Shenandoah is detected and both outcomes asserted; Docker/devcontainer and CI
+were dropped; JVM-build-dependent thresholds are build-aware.

@@ -46,3 +46,4 @@ or renamed class fails the build instead of rotting silently.
 - [0002 Field notes are reading-only](adr/0002-field-notes-are-reading-only.md)
 - [0003 Observe internals through reflection and JFR; assert only invariants](adr/0003-observe-internals-by-reflection-and-events.md)
 - [0004 One helper for starting child JVMs](adr/0004-shared-child-jvm-helper.md)
+- [0005 Decisions settled with the owner](adr/0005-settled-decisions.md)

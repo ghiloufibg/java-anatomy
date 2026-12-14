@@ -89,3 +89,5 @@ footprint estimator, runtime attribution). Merging surfaced what the new guards 
 - `FootprintEstimator` now accepts blank optional arguments, and `jvm-internals` has a
   `footprint-estimate` execution so its README command is one portable line.
 
+## Decisions
+All previously open decisions are settled and recorded in [ADR 0005](../docs/adr/0005-settled-decisions.md).
