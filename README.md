@@ -16,6 +16,14 @@ The whole roadmap has seven phases; this repository currently implements:
 Phase 7 (contributing to OpenJDK) is not built yet; it will land as its own module(s) the same
 way Phases 1 through 6 did.
 
+Beyond the phases there are five support modules:
+
+- [`build-guards`](build-guards/README.md) — fails the build on platform-dependent code and broken doc links
+- [`jvm-testkit`](jvm-testkit/README.md) — starting child JVMs portably, with a real timeout
+- [`jdk-library-internals`](jdk-library-internals/README.md) — what `HashMap`, `ArrayList`, `String` really do
+- [`language-spec-lab`](language-spec-lab/README.md) — JLS puzzles proven by javac diagnostics and class files
+- [`docs/`](docs/README.md) — knowledge map, concept cards, glossary, ADRs, field notes
+
 ## Toolchain
 
 One Maven reactor, one module per phase, Google Java Format enforced (not requested) via
@@ -25,6 +33,25 @@ Spotless:
 mvn -q spotless:apply   # rewrite every file to Google Java Style
 mvn -q verify            # compile every module, re-check formatting, run the fast test suites
 ```
+
+## Documentation
+
+Lookup docs live in [`docs/`](docs/README.md): a knowledge map (concept → class → primary
+source → how to observe it), concept cards, a glossary, a reading list and decision records.
+
+## Runs on every OS, by rule
+
+The only thing you need installed is **JDK 25** (and Maven; the build refuses older JDKs). There
+is no C toolchain, no native library to install, no Docker, no root, and no shell-specific
+command anywhere — every command in these READMEs is a `mvn` command that behaves the same in
+PowerShell, cmd, bash and zsh.
+
+That is enforced, not hoped for: the first module in the reactor, `build-guards`, scans every
+other module's sources, poms and READMEs and fails the build on OS paths, native-library file
+names, shells, `gcc`, skipped tests, locale-dependent number formatting (`1.5` vs `1,5`), and
+default-charset use. A line that genuinely needs an exception carries `platform-ok: <reason>`.
+Code may *observe* the host (print it); it may never branch on it or require it. Hardware-dependent
+results (JIT timing, SIMD width, CPU memory model) are printed, never asserted.
 
 An unformatted file fails `verify` the same way a failing test would — run `spotless:apply`
 first if that happens.
@@ -51,9 +78,9 @@ concurrent-cycle timelines and heap-occupancy curves.
 
 See [`native-interop/README.md`](native-interop/README.md) for the three graded examples (a libc downcall, a
 struct-and-upcall `qsort()` binding, a cross-process ring buffer on a mapped file) and
-[`native-interop-bench/README.md`](native-interop-bench/README.md) for the phase's exercise: a hand-written zlib
-wrapper benchmarked against a real JNI baseline with JMH — including a factual correction, found
-while building it, to what the FFM API's `Linker.Option` actually supports on this JDK.
+[`native-interop-bench/README.md`](native-interop-bench/README.md) for the phase's exercise: a hand-written
+binding over the C runtime (out-pointers, a variadic call, `errno`) and a JMH benchmark of what
+crossing the native boundary costs — including a factual correction about `Linker.Option.critical`.
 
 ## Phase 4 — Language evolution
 
@@ -81,9 +108,9 @@ old-object samples - on a restarted application or, attaching at runtime, on one
 
 See [`production-jvm-engineering/README.md`](production-jvm-engineering/README.md) for the three graded examples (a
 custom JFR event, live GC/allocation/contention signals via JFR event streaming, and predicting a
-JVM's GC/heap ergonomics from cgroup limits), a CDS / AppCDS / AOT-cache comparison measuring
+JVM's GC/heap ergonomics from container limits), a CDS / AppCDS / AOT-cache comparison measuring
 startup time and Metaspace per class-sharing mode, and the phase's exercise: a small HTTP service with a
 JFR-streaming "flight deck" sidecar, run under G1, generational ZGC and Shenandoah, including a
-real `EventSettings` API correction, a genuine Docker-registry policy block worked around with real
-cgroups instead (verified to reproduce the exact ergonomic behavior `docker run` would have shown),
+real `EventSettings` API correction, container ergonomics reproduced on any OS with
+`-XX:ActiveProcessorCount`/`-XX:MaxRAM` (and an honest note on what those flags cannot reproduce),
 and a runbook mapping real symptoms to real events, fields and flags.

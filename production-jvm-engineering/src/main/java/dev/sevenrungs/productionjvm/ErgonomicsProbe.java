@@ -4,7 +4,7 @@ package dev.sevenrungs.productionjvm;
 // made from whatever cgroup it finds itself in: how many processors it thinks it has, how big it
 // sized the heap, and which collector it picked. Reading these back from Runtime/ManagementFactory
 // is more convincing (and more idiomatically Java) than grepping -XX:+PrintFlagsFinal's text dump
-// for the same facts, and it is what ContainerCgroupTest actually asserts on.
+// for the same facts, and it is what ContainerProfileTest actually asserts on.
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 

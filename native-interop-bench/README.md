@@ -1,80 +1,71 @@
-# Phase 3 exercise (JMH half) — FFM vs. a real JNI baseline
+# Phase 3 exercise (JMH half) — the cost of the Java/native boundary
 
-Compares three ways of getting a Java `byte[]` compressed by native zlib:
+Three ways to copy a Java `byte[]` with the C runtime's `memcpy` (a function every OS's C runtime
+has, reached through `Linker.defaultLookup()`), differing only in how the bytes reach native code:
 
-| Path | How it gets the bytes to native code |
+| Benchmark | How it gets the bytes to native code |
 |---|---|
-| `ffmZlibCodec` | [`ZlibCodec`](../native-interop/README.md) (FFM): copies into an off-heap `MemorySegment`, calls, copies the result back |
-| `jniCriticalZeroCopy` | JNI's `GetPrimitiveArrayCritical`/`ReleasePrimitiveArrayCritical`: pins the array in place, no copy |
-| `jniCopying` | JNI's ordinary `GetByteArrayElements`/`ReleaseByteArrayElements`: the JVM is free to copy |
+| `offHeapCopyInCopyOut` | Allocates off-heap `MemorySegment`s, copies the array in, calls `memcpy`, copies the result back out |
+| `criticalHeapZeroCopy` | `Linker.Option.critical(true)`: the downcall takes the **heap** arrays directly (`MemorySegment.ofArray`), so there is no copy in or out |
+| `pureJavaArrayCopy` | `System.arraycopy`, the pure-Java baseline for the same job |
+
+Everything here is pure Java plus the C runtime — no JNI, no C source, no compiler toolchain — so
+it builds and runs the same way on Windows, macOS and Linux.
 
 Run it for real (a short profile — the default warmup/measurement takes several minutes):
 
 ```
-mvn -q -pl native-interop-bench -am install -DskipTests   # builds libjniz.so and benchmarks.jar
+mvn -q -pl native-interop-bench -am package -DskipTests
 java -jar native-interop-bench/target/benchmarks.jar -f 1 -wi 2 -i 2 -r 1
 ```
 
-## `Linker.Option.critical` does not exist on this JDK — a correction made while building this
+**Only compare the three rows to each other, within one run on one machine.** Absolute numbers
+depend on the CPU, the JVM build and the OS, which is why none are hard-coded into tests. A very
+short profile (3 measured one-second iterations on the Windows x64 machine this was ported on)
+produced error bars wider than the differences between the three paths, so it supports no ordering
+claim; use the defaults (or more iterations) before drawing one.
 
-The plan for this exercise, following an early reading of the FFM API's design discussions,
-assumed `java.lang.foreign.Linker.Option` had a `critical(boolean allowHeapAccess)` factory letting
-a downcall take a heap `byte[]` directly, no copy. Checked directly against this JDK
-(`javap java.lang.foreign.Linker$Option`, Temurin 25.0.1) before writing any code:
+## A correction: `Linker.Option.critical` does exist on JDK 25
 
-```
-public interface java.lang.foreign.Linker$Option {
-  public static java.lang.foreign.Linker$Option firstVariadicArg(int);
-  public static java.lang.foreign.Linker$Option captureCallState(java.lang.String...);
-  public static java.lang.foreign.StructLayout captureStateLayout();
-  public static java.lang.foreign.Linker$Option isTrivial();
-}
-```
-
-No `critical` method. The real "critical, zero-copy heap array access" primitive on this JDK is
-JNI's own `GetPrimitiveArrayCritical` — a genuinely different API, from before FFM existed, not an
-FFM feature at all. So the comparison this module actually runs is: the FFM wrapper's
-copy-based approach vs. JNI's two techniques for the same thing (pin vs. copy) — which is a more
-honest three-way comparison than the original plan's, and the point (copying has a cost) survives
-intact.
-
-## What the numbers actually showed (this JDK, this sandbox, x86_64, 2026-09-14)
+An earlier version of this README claimed `Linker.Option.critical(boolean allowHeapAccess)` "does
+not exist on this JDK", based on a `javap` listing of `Linker$Option` that showed `isTrivial()`
+instead. Re-checked on JDK 25.0.1 for this rewrite:
 
 ```
-Benchmark                           (payloadSize)  Mode  Cnt    Score   Error  Units
-ZlibBenchmarks.ffmZlibCodec                  4096  avgt    2   57.182          us/op
-ZlibBenchmarks.ffmZlibCodec                 65536  avgt    2  817.693          us/op
-ZlibBenchmarks.jniCopying                    4096  avgt    2   14.429          us/op
-ZlibBenchmarks.jniCopying                   65536  avgt    2  203.423          us/op
-ZlibBenchmarks.jniCriticalZeroCopy           4096  avgt    2   14.280          us/op
-ZlibBenchmarks.jniCriticalZeroCopy          65536  avgt    2  206.403          us/op
+public static java.lang.foreign.Linker$Option critical(boolean);
 ```
 
-Two real findings, not just numbers to skim past:
+So the earlier plan's premise was right and the correction was wrong: FFM *does* have a
+zero-copy path for heap arrays, and `criticalHeapZeroCopy` above uses it. (The claim's source —
+`isTrivial()` — was the earlier name of this option in older JDKs.) What `critical(true)` buys, and
+what it costs: the JVM does not transition the thread state around the call, so the call must be
+short and must not call back into Java; in exchange, heap segments are legal arguments.
 
-- **The two JNI paths are statistically indistinguishable** here. On this glibc/HotSpot
-  combination, `GetByteArrayElements` on a `byte[]` apparently isn't copying either (the JVM is
-  *allowed* to copy, not required to) — `Linker.Option.critical`'s absence turns out not to be
-  costing anything relative to the "ordinary" JNI path on this platform, only relative to the FFM
-  path below.
-- **`ffmZlibCodec` is ~4x slower than either JNI path at both sizes.** `ZlibCodec.compress()`
-  allocates three fresh native segments (`source`, `dest`, `destLen`) through its `Arena` on every
-  call and copies the payload in and back out via `MemorySegment.copy`, instead of reusing a
-  scratch buffer across calls the way a tuned wrapper would; each `MethodHandle.invokeExact` also
-  carries more per-call overhead than a JNI trampoline for a call this short. `ZlibCodec` was
-  written for the graded exercise's "no leaked segments" and lifetime-clarity goals, not for
-  this benchmark — this number is what that tradeoff costs, measured rather than assumed. A tuned
-  variant (one arena, reused scratch segments sized to the largest payload seen) would be a
-  reasonable follow-up, deliberately left undone here since the exercise's ask was the comparison,
-  not a fully optimized FFM wrapper.
+## History: what the earlier zlib/JNI version measured
 
-This is exactly the project's stated ethos: run it, then find out what actually happened, and say
-so — including when a plan's own factual assumption turns out to be wrong.
+Recorded, not reproducible any more: the previous version of this module compared an FFM zlib
+wrapper against two JNI paths (`GetPrimitiveArrayCritical` and `GetByteArrayElements`) calling
+zlib's `compress2`, on x86-64 Linux, 2026-09-14. It was removed because it required `gcc`, zlib
+headers and a Linux-only `.so`, which cannot be present on every machine.
+
+```
+ZlibBenchmarks.ffmZlibCodec          4096  avgt  2   57.182  us/op
+ZlibBenchmarks.ffmZlibCodec         65536  avgt  2  817.693  us/op
+ZlibBenchmarks.jniCopying            4096  avgt  2   14.429  us/op
+ZlibBenchmarks.jniCopying           65536  avgt  2  203.423  us/op
+ZlibBenchmarks.jniCriticalZeroCopy   4096  avgt  2   14.280  us/op
+ZlibBenchmarks.jniCriticalZeroCopy  65536  avgt  2  206.403  us/op
+```
+
+Its two findings, kept as observations from that run only: the two JNI paths were statistically
+indistinguishable, and the FFM wrapper was ~4x slower — because it allocated three fresh native
+segments per call and copied the payload in and out, which is exactly the cost the
+`critical(true)` path here is meant to expose.
 
 ## The smoke test vs. the real benchmark
 
-`ZlibBenchmarksSmokeTest` (part of the normal `mvn verify` run) checks all three paths produce
-byte-identical compressed output for a small payload — it does not go through the JMH harness at
-all, the same reason `concurrency-jmm-jcstress` doesn't run a real jcstress suite during `verify`:
-a real benchmark run takes minutes (a JVM fork per method x parameter combination) and doesn't
-belong in the build.
+`BoundaryCopiersTest` (part of the normal `mvn verify` run) checks all three paths produce
+byte-identical results, including empty input, and that the zero-copy path does not alias its
+source. It does not go through the JMH harness at all, for the same reason
+`concurrency-jmm-jcstress` doesn't run a real jcstress suite during `verify`: a real benchmark run
+takes minutes (a JVM fork per method x parameter combination) and doesn't belong in the build.

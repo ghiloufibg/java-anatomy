@@ -18,11 +18,16 @@
 
   <modules>
     <!-- one module per phase; further phases are added as they are built -->
+    <!-- first, so a platform-dependence regression fails before anything else is built -->
+    <module>build-guards</module>
+    <module>jvm-testkit</module>
     <module>concurrency-jmm</module>
     <module>concurrency-jmm-jcstress</module>
     <module>jvm-internals</module>
+    <module>jdk-library-internals</module>
     <module>native-interop</module>
     <module>native-interop-bench</module>
+    <module>language-spec-lab</module>
     <module>language-evolution</module>
     <module>language-evolution-bench</module>
     <module>compiler-tooling</module>
@@ -87,6 +92,30 @@
     </pluginManagement>
 
     <plugins>
+      <plugin>
+        <!-- one toolchain floor: the JDK that runs Maven must be able to compile release 25 -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>enforce-toolchain</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[25,)</version>
+                </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.9,)</version>
+                </requireMavenVersion>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <!-- Google Java Format, non-negotiable: fails `mvn verify` on drift -->
         <groupId>com.diffplug.spotless</groupId>

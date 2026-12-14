@@ -2,13 +2,13 @@ package dev.sevenrungs.compilertooling;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
+import dev.sevenrungs.testkit.ForkedJvm;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -29,28 +29,18 @@ class TimingAgentTest {
   @Timeout(30)
   void instrumentsEveryMethodAndPreservesBehavior() throws Exception {
     Path agentJar = buildAgentJar();
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     String classpath = System.getProperty("java.class.path");
 
     Process process =
-        new ProcessBuilder(
-                javaBin,
-                "-javaagent:"
-                    + agentJar
-                    + "=dev.sevenrungs.compilertooling.TimingAgentTargetFixture",
-                "-cp",
-                classpath,
-                "dev.sevenrungs.compilertooling.TimingAgentTargetFixture")
-            .redirectErrorStream(true)
-            .start();
+        ForkedJvm.start(
+            "-javaagent:" + agentJar + "=dev.sevenrungs.compilertooling.TimingAgentTargetFixture",
+            "-cp",
+            classpath,
+            "dev.sevenrungs.compilertooling.TimingAgentTargetFixture");
 
-    String output = new String(process.getInputStream().readAllBytes());
-    boolean finished = process.waitFor(20, TimeUnit.SECONDS);
-    if (!finished) {
-      process.destroyForcibly();
-      fail("target process did not finish within 20s; output so far: " + output);
-    }
-    assertEquals(0, process.exitValue(), "target process must exit cleanly; output: " + output);
+    var result = ForkedJvm.await(process, Duration.ofSeconds(20));
+    String output = result.output();
+    assertEquals(0, result.exitCode(), "target process must exit cleanly; output: " + output);
 
     // ClassFileTransformer.transform's className is the JVM's internal (slash-separated) form,
     // e.g. "com/acme/orders/Foo" - the same form the artifact's own comment shows

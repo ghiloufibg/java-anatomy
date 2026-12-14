@@ -6,6 +6,7 @@ package dev.sevenrungs.nativeinterop;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
@@ -16,11 +17,13 @@ public final class Strlen {
   /** The three parts of every downcall, done once and reused for every string. */
   static MethodHandle strlenHandle() {
     Linker linker = Linker.nativeLinker();
-    SymbolLookup libc = linker.defaultLookup(); // libc on Linux/macOS, msvcrt on Windows
+    SymbolLookup libc = linker.defaultLookup(); // the C runtime of whatever OS this runs on
+    // size_t is whatever this platform's C ABI says: ask the linker instead of hard-coding
+    // JAVA_LONG. (C `long` is the trap: 4 bytes on Windows LLP64, 8 on Linux/macOS LP64.)
+    MemoryLayout sizeT = linker.canonicalLayouts().get("size_t");
     return linker.downcallHandle(
         libc.find("strlen").orElseThrow(),
-        FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)); // size_t strlen(const
-    // char*)
+        FunctionDescriptor.of(sizeT, ValueLayout.ADDRESS)); // size_t strlen(const char*)
   }
 
   /** Copies {@code text} into a confined arena as a NUL-terminated C string and calls strlen. */

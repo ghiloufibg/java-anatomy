@@ -31,60 +31,66 @@ exec arguments and Surefire — on this JDK (25.0.1) that flag silences a warnin
 an error, but JEP 472 promises the warning becomes an error later, and the rungs are written to
 need the flag regardless.
 
-**`MappedRing`** needs two real processes agreeing on a mapped file:
+**`MappedRing`** needs two real processes agreeing on a mapped file. Run these in two terminals
+(Maven builds and forks a real `java` in each; the shell does not matter):
 
 ```
-mvn -q -pl native-interop compile
-
-java --enable-native-access=ALL-UNNAMED -cp native-interop/target/classes \
-    dev.sevenrungs.nativeinterop.MappedRing produce &
-java --enable-native-access=ALL-UNNAMED -cp native-interop/target/classes \
-    dev.sevenrungs.nativeinterop.MappedRing consume
-# consumer prints 500000500000 once both finish
+mvn -q -pl native-interop compile exec:exec -Dexec.mainClass=dev.sevenrungs.nativeinterop.MappedRing -Dexec.programArgs=produce
+mvn -q -pl native-interop exec:exec -Dexec.mainClass=dev.sevenrungs.nativeinterop.MappedRing -Dexec.programArgs=consume
 ```
 
-(or via Maven: `-Dexec.mainClass=dev.sevenrungs.nativeinterop.MappedRing -Dexec.programArgs=produce`
-in one terminal, `...programArgs=consume` in another — both default to `/dev/shm/ring.bin`;
-override with `-Dring.path=...` if running two pairs on the same host at once.)
+The consumer prints `500000500000` once both finish. Both default to `sevenrungs-ring.bin` in the
+OS temp directory (`java.io.tmpdir`); pass `-Dring.path=<file>` to both if you want to run two
+pairs at once.
 `MappedRingTest` proves both the in-process protocol and the real two-process case (forking two
 child JVMs via `ProcessBuilder`, the same pattern `jvm-internals`'s `GcMultiCollectorSmokeTest`
 uses) as part of the normal `mvn verify` run.
 
 ## The exercise: bind a real library, then try to break it
 
-> Pick zlib or libsodium. Generate bindings with jextract, then hand-write a small idiomatic Java
-> API on top with arena-scoped resources and no leaked segments. Benchmark the compress/encrypt
-> path against a JNI baseline with JMH... Write tests that attempt use-after-close,
-> out-of-bounds writes, and cross-thread access to a confined arena. Every one must fail as a Java
-> exception, never a crash. Capture `errno` through `captureCallState` for one failing call and
-> surface it as a typed exception.
+> Bind a native library, then hand-write a small idiomatic Java API on top with arena-scoped
+> resources and no leaked segments. Write tests that attempt use-after-close, out-of-bounds writes,
+> and cross-thread access to a confined arena. Every one must fail as a Java exception, never a
+> crash. Capture `errno` through `captureCallState` for one failing call and surface it as a typed
+> exception.
 
 What's here for it, under `exercise/`:
 
-- **`ZlibCodec`** — an arena-scoped wrapper over zlib's `compress2()`/`uncompress()`. One `Arena`
-  per codec instance, closed once, frees every `MemorySegment` it ever allocated in one step; a
-  bad zlib return code becomes `ZlibCodec.ZlibException` instead of a raw integer.
-- **`NativeErrno`** — `captureCallState("errno")` around libc's `open()`, surfaced as
-  `NativeErrno.NativeIoException` carrying the real `errno` (e.g. `2` = `ENOENT`). Standalone from
-  `ZlibCodec` on purpose: zlib's own functions return a `Z_*` code, not `errno`.
-- The JMH-vs-JNI benchmark half of this exercise lives in the sibling module,
+- **`CRuntime`** — an arena-scoped binding over three functions of the C runtime: `strtoll` (an
+  out-pointer parameter, `char** endptr`, plus `errno`-based failure), `snprintf` (a *variadic*
+  function, via `Linker.Option.firstVariadicArg`) and `memcpy`. One `Arena` per instance, closed
+  once, frees every `MemorySegment` it ever allocated; an out-of-range number becomes
+  `CRuntime.NativeCallException` carrying the real `errno` (`34` = `ERANGE`, captured with
+  `captureCallState("errno")`) instead of a raw integer.
+- The JMH half of this exercise lives in the sibling module,
   [`native-interop-bench`](../native-interop-bench/README.md), for the same reason
-  `concurrency-jmm-jcstress` is its own module: it needs an annotation processor, a compiled native
-  library, and its own shaded jar.
+  `concurrency-jmm-jcstress` is its own module: it needs an annotation processor and its own shaded
+  jar.
 
-**Why zlib, not libsodium**: this sandbox has `zlib1g-dev` (so `zlib.h` is there for reference)
-but only `libsodium23`'s runtime `.so`, no `-dev` headers — zlib was the one the artifact's own
-"pick zlib or libsodium" choice actually fit here.
+**Why the C runtime and not zlib or libsodium — a decision made for portability.** An earlier
+version of this exercise bound zlib by the file name `libz.so.1`. That name exists on Linux only:
+on Windows the binding failed with `Cannot open library: libz.so.1`, and macOS names it
+`libz.dylib`. No third-party native library is installed on every OS, and compiling one needs a C
+toolchain, so the only native code every machine with a JDK is guaranteed to have is the C runtime
+itself (glibc/musl on Linux, libSystem on macOS, the Universal CRT on Windows), reached through
+`Linker.nativeLinker().defaultLookup()`. Every lesson the zlib version taught survives: layouts,
+downcalls, out-pointers, variadics, `errno`, arena lifetime. What is lost is binding a *third-party*
+library and a live JNI-vs-FFM comparison; the earlier measured result is kept, as history, in the
+bench module's README.
+
+**`size_t` is not `long`.** `Strlen`, `QsortStructs`, `CRuntime` and the bench ask the linker for
+`size_t` via `Linker.nativeLinker().canonicalLayouts()` instead of hard-coding `JAVA_LONG`. C's
+`long` is 4 bytes on 64-bit Windows (LLP64) and 8 on 64-bit Linux/macOS (LP64); `size_t` follows the
+platform ABI either way.
 
 **Why hand-written bindings, not jextract**: `jextract` is a separate LLVM-based release artifact,
-not a Maven dependency, and isn't installed in this environment. `Strlen` and `QsortStructs` above
-already hand-write their `FunctionDescriptor`/`MethodHandle` bindings directly rather than through
-generated code, so `ZlibCodec` does the same — a deliberate, documented substitution rather than
-silently skipping the step or claiming a tool ran that didn't.
+not a Maven dependency. `Strlen` and `QsortStructs` above already hand-write their
+`FunctionDescriptor`/`MethodHandle` bindings directly rather than through generated code, so
+`CRuntime` does the same — a deliberate, documented substitution rather than silently skipping the
+step or claiming a tool ran that didn't.
 
-**Safety tests, proven, not asserted**: `ZlibCodecTest` closes a codec and then touches a segment
+**Safety tests, proven, not asserted**: `CRuntimeTest` closes a binding and then touches a segment
 it handed out (`IllegalStateException`), writes one byte past a scratch segment's end
 (`IndexOutOfBoundsException`), and touches a confined arena's segment from a different thread
 (`java.lang.WrongThreadException` — it lives in `java.lang`, not `java.lang.foreign`, easy to
-guess wrong; confirmed empirically while writing this). Every one is a real Java exception a real
-test provokes, never a crash.
+guess wrong). Every one is a real Java exception a real test provokes, never a crash.

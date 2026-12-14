@@ -41,7 +41,7 @@ public final class ByteBuddyInstrumenter implements Instrumenter {
         .redefine(typeDescription, locator)
         .visit(new CountingVisitorWrapper(ownerInternalName))
         .make()
-        .getBytes();
+        .getBytes(); // platform-ok: ByteBuddy DynamicType.getBytes(), class-file bytes, not String
   }
 
   private static final class CountingVisitorWrapper extends AsmVisitorWrapper.AbstractBase {

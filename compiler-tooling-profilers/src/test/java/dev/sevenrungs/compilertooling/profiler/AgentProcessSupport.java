@@ -19,9 +19,10 @@ package dev.sevenrungs.compilertooling.profiler;
 // defineClass() trick, independent of the bug that first motivated it.
 import static org.junit.jupiter.api.Assertions.fail;
 
+import dev.sevenrungs.testkit.ForkedJvm;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 final class AgentProcessSupport {
   private AgentProcessSupport() {}
@@ -35,30 +36,22 @@ final class AgentProcessSupport {
   static String runWorkloadUnderAgent(String implementation)
       throws IOException, InterruptedException {
     Path agentJar = buildAgentJar();
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     String classpath = System.getProperty("java.class.path");
 
     Process process =
-        new ProcessBuilder(
-                javaBin,
-                "-javaagent:"
-                    + agentJar
-                    + "="
-                    + implementation
-                    + ":dev.sevenrungs.compilertooling.profiler.Workload",
-                "-cp",
-                classpath,
-                "dev.sevenrungs.compilertooling.profiler.WorkloadRunnerFixture")
-            .redirectErrorStream(true)
-            .start();
+        ForkedJvm.start(
+            "-javaagent:"
+                + agentJar
+                + "="
+                + implementation
+                + ":dev.sevenrungs.compilertooling.profiler.Workload",
+            "-cp",
+            classpath,
+            "dev.sevenrungs.compilertooling.profiler.WorkloadRunnerFixture");
 
-    String output = new String(process.getInputStream().readAllBytes());
-    boolean finished = process.waitFor(20, TimeUnit.SECONDS);
-    if (!finished) {
-      process.destroyForcibly();
-      fail("[" + implementation + "] did not finish within 20s; output so far: " + output);
-    }
-    if (process.exitValue() != 0) {
+    var result = ForkedJvm.await(process, Duration.ofSeconds(20));
+    String output = result.output();
+    if (result.exitCode() != 0) {
       fail("[" + implementation + "] must exit cleanly; output: " + output);
     }
     return output;

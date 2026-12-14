@@ -28,6 +28,7 @@ able to point at the mundane cause instead of shrugging.
 |---|---|---|
 | medium | `LoaderIdentity` | `mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.LoaderIdentity` |
 | hard | `EscapeProbe` | `mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.EscapeProbe` |
+| medium | `JitWatch` | `mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.JitWatch` |
 | guru | `LayoutProbe` | `mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.LayoutProbe` |
 
 Every rung runs via `exec:exec` (a real forked `java` process) rather than `exec:java`, the same
@@ -48,15 +49,11 @@ compile of `sum` that survives across rounds.
 
 `LayoutProbe` on this JDK, run plain, shows a 12-byte header (8-byte mark word + 4-byte compressed
 class pointer) — the default here, since `UseCompactObjectHeaders` defaults to `false`. Compare
-against the 8-byte compact-header shape (JEP 519) by running it directly with `java` instead of
-through `exec:exec` (which doesn't have a knob for this one extra flag):
+against the 8-byte compact-header shape (JEP 519) by running the named `layout-probe-compact` execution, which is
+the same run with `-XX:+UseCompactObjectHeaders` added:
 
 ```
-mvn -q -pl jvm-internals compile
-
-JOL_JAR=$(find ~/.m2 -name 'jol-core-*.jar' | head -1)
-java --add-opens java.base/java.lang=ALL-UNNAMED -XX:+UseCompactObjectHeaders \
-    -cp "jvm-internals/target/classes:$JOL_JAR" dev.sevenrungs.jvminternals.LayoutProbe
+mvn -q -pl jvm-internals compile exec:exec@layout-probe-compact
 ```
 
 ## Measuring what header and pointer flags save: `footprint/`
@@ -257,27 +254,22 @@ What's here for it, under `exercise/`:
 ### Running it yourself
 
 ```
-mvn -q -pl jvm-internals compile
-
 # G1 (default collector): a small heap reliably produces evacuation failures ("to-space
 # exhausted", now spelled "(Evacuation Failure: Allocation)" in unified logging) and real
-# concurrent marking cycles within a couple of seconds.
-java -Xmx32m -XX:+UseG1GC \
-    -Xlog:gc*,gc+heap=debug,gc+phases=debug:file=/tmp/g1.log \
-    -cp jvm-internals/target/classes dev.sevenrungs.jvminternals.exercise.AllocationWorkload 5000000
-
-java -cp jvm-internals/target/classes dev.sevenrungs.jvminternals.exercise.GcAutopsyReport /tmp/g1.log
+# concurrent marking cycles within a couple of seconds. Logs are written to jvm-internals/target/.
+mvn -q -pl jvm-internals compile exec:exec@gc-g1
+mvn -q -pl jvm-internals exec:exec@gc-autopsy
 
 # generational ZGC and Shenandoah: same workload, different collector, different log grammar
-# (see below) - GcAutopsyReport will report "no pauses matched" on these, by design.
-java -Xmx64m -XX:+UseZGC \
-    -Xlog:gc*,gc+heap=debug,gc+phases=debug:file=/tmp/zgc.log \
-    -cp jvm-internals/target/classes dev.sevenrungs.jvminternals.exercise.AllocationWorkload 4000000
-
-java -Xmx64m -XX:+UseShenandoahGC \
-    -Xlog:gc*,gc+heap=debug,gc+phases=debug:file=/tmp/shen.log \
-    -cp jvm-internals/target/classes dev.sevenrungs.jvminternals.exercise.AllocationWorkload 4000000
+# (see below) - GcAutopsyReport reports "no pauses matched" on these, by design.
+mvn -q -pl jvm-internals exec:exec@gc-zgc
+mvn -q -pl jvm-internals exec:exec@gc-shenandoah
 ```
+
+Shenandoah is a property of the JVM *build*, not the OS: some builds omit it, and some (such as
+GraalVM, whose Graal JIT refuses to run with it) accept the flag and then fail with their own
+message. The `gc-shenandoah` run tolerates that exit code; `GcMultiCollectorSmokeTest` asserts
+both outcomes (a real Shenandoah log, or a non-empty explanation from the JVM) instead of skipping.
 
 `GcMultiCollectorSmokeTest` (in `mvn verify`'s normal test run, since forking all three finishes
 in under two seconds) actually runs all three of the commands above as real child JVMs and checks
@@ -328,3 +320,23 @@ concurrent, is its own single completion line the instant it finishes.
 | `Concurrent Mark Cycle` | the concurrent marking phase | JEP 248; `g1ConcurrentMark.cpp` |
 
 (This table is generated from `GcPhraseCatalog.all()` — see that class if you add a phrase.)
+
+## More probes
+
+| Class | Shows | Run it |
+|---|---|---|
+| `ClassInitProbe` | when `<clinit>` runs, and a class-initialization deadlock that `ThreadMXBean` cannot see | `mvn -q -pl jvm-internals compile exec:exec -Dexec.mainClass=dev.sevenrungs.jvminternals.ClassInitProbe` |
+| `ReferenceKinds` | weak/phantom references, queues, `Cleaner` | `... -Dexec.mainClass=dev.sevenrungs.jvminternals.ReferenceKinds` |
+| `NativeMemoryProbe` | Metaspace growth; Native Memory Tracking via the `DiagnosticCommand` MBean | `... -Dexec.mainClass=dev.sevenrungs.jvminternals.NativeMemoryProbe` |
+| `TlabWatch` | TLAB refills vs. allocations outside a TLAB, via JFR | `... -Dexec.mainClass=dev.sevenrungs.jvminternals.TlabWatch` |
+| `CdsProbe` | dynamic CDS archive; jar classes archived, directory classes not | `mvn -q -pl jvm-internals test -Dtest=CdsProbeTest` |
+| `exercise/CollectorAwareGcLog` | pauses from Serial, Parallel, G1, ZGC and Shenandoah logs | `mvn -q -pl jvm-internals test -Dtest=CollectorAwareGcLogTest` |
+
+`CollectorAwareGcLog` complements the G1-specific `GcLogParser`: it detects the collector from the
+log's `Using ...` line and extracts pauses with that collector's grammar. Serial, Parallel and ZGC
+are exercised by real child-JVM runs (they exist in every HotSpot build); Shenandoah is covered by a
+recorded line because this JVM build cannot run it. See the concept cards for
+[class initialization](../docs/concepts/class-initialization.md),
+[references](../docs/concepts/reference-kinds.md),
+[native memory](../docs/concepts/native-memory-and-metaspace.md) and
+[GC log grammars](../docs/concepts/gc-log-grammars.md).

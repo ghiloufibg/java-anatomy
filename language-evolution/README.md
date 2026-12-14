@@ -115,3 +115,13 @@ type, not at runtime. What the compiler *cannot* catch: whether the new arm's lo
 *semantically* correct (e.g. `Neg`'s scalar and vector implementations disagreeing on sign) —
 that's still `ScalarEvaluatorTest`/`VectorEvaluatorTest`'s job, specifically the property they
 already assert (both backends must agree on the same input), not the compiler's.
+
+## `SpeciesProbe` — SIMD width is a property of the machine
+
+```
+mvn -q -pl language-evolution compile exec:exec -Dexec.mainClass=dev.sevenrungs.languageevolution.SpeciesProbe
+```
+
+Prints the preferred Vector API species for byte/int/float/double plus the host it ran on. The test
+asserts invariants only (power-of-two width; lanes x element bits = width; agrees with the species
+`Cosine` uses). See [the concept card](../docs/concepts/simd-width.md).

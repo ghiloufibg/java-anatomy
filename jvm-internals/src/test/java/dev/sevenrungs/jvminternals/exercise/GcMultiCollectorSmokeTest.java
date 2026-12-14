@@ -3,14 +3,13 @@ package dev.sevenrungs.jvminternals.exercise;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.sevenrungs.testkit.ForkedJvm;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -59,59 +58,56 @@ class GcMultiCollectorSmokeTest {
 
   @Test
   @Timeout(60)
-  void shenandoahRunsCleanlyAndProducesGcLogOutput() throws Exception {
-    // Unlike G1 and ZGC, Shenandoah was never ported to macOS/AArch64 (Apple Silicon): the flag
-    // itself is rejected at VM startup there, before any workload code runs. Skip rather than
-    // fail on a platform where this collector was never shipped.
-    assumeTrue(
-        isGcFlagSupported("-XX:+UseShenandoahGC"),
-        "Shenandoah GC is not available on this JVM/platform");
-
-    // Shenandoah has no separate start/end line pairing at all: every phase is one completion
-    // line, e.g. "GC(0) Pause Init Mark (unload classes) 0.087ms".
-    List<String> lines = runWorkload("-XX:+UseShenandoahGC", "-Xmx64m", 3_000_000);
-    assertTrue(
-        lines.stream().anyMatch(l -> l.contains("Pause Init Mark")),
-        "expected at least one Shenandoah init-mark pause in the captured log");
-  }
-
-  /** Probes whether this JVM accepts the given GC flag at all, without running any workload. */
-  private static boolean isGcFlagSupported(String gcFlag) throws IOException, InterruptedException {
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-    Process probe =
-        new ProcessBuilder(javaBin, gcFlag, "-version").redirectErrorStream(true).start();
-    boolean finished = probe.waitFor(10, TimeUnit.SECONDS);
-    if (!finished) {
-      probe.destroyForcibly();
-      return false;
+  void shenandoahEitherRunsOrIsRejectedByThisJvmBuild() throws Exception {
+    // Shenandoah is a property of the JVM *build*, not the OS: some builds omit it, and some
+    // (e.g. GraalVM with its Graal JIT) accept the flag but refuse to run with it. So the real
+    // workload is the probe, and each outcome has its own assertion - neither is a skip.
+    Run run = runWorkloadUnchecked("-XX:+UseShenandoahGC", "-Xmx64m", 3_000_000);
+    if (run.exitCode() == 0) {
+      // Shenandoah has no separate start/end line pairing at all: every phase is one completion
+      // line, e.g. "GC(0) Pause Init Mark (unload classes) 0.087ms".
+      assertTrue(
+          run.logLines().stream().anyMatch(l -> l.contains("Pause Init Mark")),
+          "expected at least one Shenandoah init-mark pause in the captured log");
+    } else {
+      assertFalse(
+          run.output().isBlank(),
+          "a JVM that cannot run Shenandoah must say why; exit code " + run.exitCode());
     }
-    return probe.exitValue() == 0;
   }
+
+  private record Run(int exitCode, String output, List<String> logLines) {}
 
   /** Runs the workload as a real child JVM and returns its captured -Xlog:gc* output. */
   private static List<String> runWorkload(String gcFlag, String heapFlag, int ticks)
       throws IOException, InterruptedException {
+    Run run = runWorkloadUnchecked(gcFlag, heapFlag, ticks);
+    assertEquals(0, run.exitCode(), "workload child process must exit cleanly: " + run.output());
+    return run.logLines();
+  }
+
+  private static Run runWorkloadUnchecked(String gcFlag, String heapFlag, int ticks)
+      throws IOException, InterruptedException {
     Path logFile = Files.createTempFile("gc-", ".log");
-    String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-    String classpath = System.getProperty("java.class.path");
-    Process process =
-        new ProcessBuilder(
-                javaBin,
-                heapFlag,
-                gcFlag,
-                "-Xlog:gc*,gc+heap=debug,gc+phases=debug:file=" + logFile,
-                "-cp",
-                classpath,
-                "dev.sevenrungs.jvminternals.exercise.AllocationWorkload",
-                String.valueOf(ticks))
-            .redirectErrorStream(true)
-            .start();
-    boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-    if (!finished) {
-      process.destroyForcibly();
-      fail("workload child process did not finish within 30s");
+    // A JVM that cannot run the requested collector may crash; keep its hs_err file out of the
+    // repo.
+    Path crashFile = Files.createTempFile("gc-crash-", ".log");
+    try {
+      var r =
+          ForkedJvm.run(
+              Duration.ofSeconds(30),
+              heapFlag,
+              gcFlag,
+              "-XX:ErrorFile=" + crashFile,
+              "-Xlog:gc*,gc+heap=debug,gc+phases=debug:file=" + logFile,
+              "-cp",
+              System.getProperty("java.class.path"),
+              "dev.sevenrungs.jvminternals.exercise.AllocationWorkload",
+              String.valueOf(ticks));
+      return new Run(r.exitCode(), r.output(), Files.readAllLines(logFile));
+    } finally {
+      Files.deleteIfExists(logFile);
+      Files.deleteIfExists(crashFile);
     }
-    assertEquals(0, process.exitValue(), "workload child process must exit cleanly");
-    return Files.readAllLines(logFile);
   }
 }

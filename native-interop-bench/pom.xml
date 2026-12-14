@@ -1,21 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Phase 3 exercise (the JMH half): compares three ways of getting a Java byte[] into a native
-  compress2() call: the graded ZlibCodec (FFM, copies into an off-heap MemorySegment), a JNI
-  baseline using GetPrimitiveArrayCritical/ReleasePrimitiveArrayCritical (JNI's real "critical,
-  zero-copy heap access" primitive - the finalized FFM API has no equivalent, see README.md), and
-  the same JNI baseline's ordinary (non-critical) copying path.
+  Phase 3 exercise (the JMH half): the cost of crossing the Java/native boundary, measured with
+  the FFM API alone. Compares copy-in/copy-out through off-heap segments, a zero-copy
+  Linker.Option.critical(true) downcall on heap arrays, and plain System.arraycopy. Everything is
+  pure Java plus the C runtime every OS ships, so it builds and runs the same way anywhere: no
+  JNI, no C source, no compiler toolchain.
 
-  Kept as its own module, not part of native-interop/src/main, because it needs three things
-  ordinary application code should stay away from: an annotation processor
-  (jmh-generator-annprocess) that rewrites @Benchmark classes at compile time, a small C source
-  file compiled by gcc into a real .so as part of the build, and its own uber-jar packaging - the
-  same three reasons concurrency-jmm-jcstress exists separately from concurrency-jmm.
+  Kept as its own module, not part of native-interop/src/main, because it needs things ordinary
+  application code should stay away from: an annotation processor (jmh-generator-annprocess) that
+  rewrites @Benchmark classes at compile time and its own uber-jar packaging - the same reasons
+  concurrency-jmm-jcstress exists separately from concurrency-jmm.
 
   This module is NOT wired into `mvn verify`'s test execution the way a real benchmark run would
   be: JMH forks a JVM per benchmark and a real run takes minutes. `verify` only runs a fast
-  correctness smoke test (ZlibBenchmarksSmokeTest) that all three paths agree byte-for-byte;
-  see README.md for how to actually run the benchmark.
+  correctness smoke test (BoundaryCopiersTest) that all three paths agree byte-for-byte; see
+  README.md for how to actually run the benchmark.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -28,14 +27,9 @@
   </parent>
   <artifactId>native-interop-bench</artifactId>
 
-  <name>Phase 3 exercise - JMH benchmark vs. JNI baseline</name>
+  <name>Phase 3 exercise - JMH cost of the native boundary</name>
 
   <dependencies>
-    <dependency>
-      <groupId>dev.sevenrungs</groupId>
-      <artifactId>native-interop</artifactId>
-      <version>${project.version}</version>
-    </dependency>
     <dependency>
       <groupId>org.openjdk.jmh</groupId>
       <artifactId>jmh-core</artifactId>
@@ -53,8 +47,7 @@
       <plugin>
         <!-- jmh-generator-annprocess is compile-time only (it rewrites @Benchmark classes into
              the harness-driven classes JMH actually runs); it is an annotation processor path,
-             not a project dependency, matching JMH's own Maven archetype. The -h flag emits the
-             JNI header for JniZlib's native method, consumed by the gcc execution below. -->
+             not a project dependency, matching JMH's own Maven archetype. -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
@@ -65,49 +58,10 @@
               <version>${jmh.version}</version>
             </path>
           </annotationProcessorPaths>
-          <compilerArgs>
-            <arg>-h</arg>
-            <arg>${project.build.directory}/native-headers</arg>
-          </compilerArgs>
         </configuration>
       </plugin>
       <plugin>
-        <!-- Builds libjniz.so straight into target/classes/native, so it is on the classpath for
-             `mvn test`/exec:exec unpackaged, and gets bundled into the shaded benchmarks.jar the
-             same way any other classpath resource would. Bound to process-classes (after compile,
-             so the JNI header from -h already exists; before package, so the .so is there to jar
-             up). -->
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>exec-maven-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>build-jni-native-lib</id>
-            <phase>process-classes</phase>
-            <goals>
-              <goal>exec</goal>
-            </goals>
-            <configuration>
-              <executable>sh</executable>
-              <arguments>
-                <argument>-c</argument>
-                <!-- One line, no embedded newlines: this whole string is a shell script passed to
-                     `sh -c`, and a bare newline there ends a statement (an earlier version of
-                     this pom wrapped it across lines for readability and broke the build: each
-                     wrapped line ran as its own, mostly nonexistent, command).
-
-                     jni_md.h lives under a platform-specific subdirectory of $JAVA_HOME/include
-                     whose name is exactly `uname -s` lowercased ("linux", "darwin") on every JDK
-                     this build targets - hardcoding "linux" here broke the JNI header lookup on
-                     macOS. -->
-                <argument>mkdir -p "${project.build.outputDirectory}/native" &amp;&amp; gcc -shared -fPIC -I"${java.home}/include" -I"${java.home}/include/$(uname -s | tr '[:upper:]' '[:lower:]')" -I"${project.build.directory}/native-headers" "${project.basedir}/src/main/c/jni_zlib.c" -lz -o "${project.build.outputDirectory}/native/libjniz.so"</argument>
-              </arguments>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <!-- The smoke test drives ZlibCodec and JniZlib directly, both of which call restricted
-             FFM/JNI methods. -->
+        <!-- The smoke test drives the downcall bindings directly, which are restricted methods. -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>

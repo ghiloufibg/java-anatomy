@@ -59,7 +59,11 @@ public final class MappedRing {
     if (args.length < 1 || args[0].isBlank()) {
       throw new IllegalArgumentException("usage: MappedRing <produce|consume> [ring-file]");
     }
-    Path path = Path.of(args.length > 1 && !args[1].isBlank() ? args[1] : "/dev/shm/ring.bin");
+    // Both processes must agree on the file: default to a fixed name in the OS temp directory.
+    Path path =
+        args.length > 1 && !args[1].isBlank()
+            ? Path.of(args[1])
+            : Path.of(System.getProperty("java.io.tmpdir"), "sevenrungs-ring.bin");
     try (Arena arena = Arena.ofShared()) { // shared: any thread (and process) may touch it
       MemorySegment ring = mapRing(path, arena);
       if (args[0].equals("produce")) {
